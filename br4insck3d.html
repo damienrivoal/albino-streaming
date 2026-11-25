@@ -204,7 +204,7 @@
         }
         #playlist li {
             display: grid;
-            grid-template-columns: 32px 1fr;
+            grid-template-columns: 32px 1fr auto;
             gap: 10px;
             align-items: center;
             min-height: 48px;
@@ -227,6 +227,13 @@
             font-variant-numeric: tabular-nums;
         }
         #playlist li.active .num { color: var(--accent); }
+        #playlist li .dur {
+            color: var(--muted);
+            font-variant-numeric: tabular-nums;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+        #playlist li.active .dur { color: #bdbdbd; }
 
         @media (max-width: 520px) {
             body {
@@ -399,9 +406,25 @@
         function formatTime(sec) {
             if (!Number.isFinite(sec) || sec < 0) return '0:00';
             const s = Math.floor(sec);
-            const m = Math.floor(s / 60);
+            const h = Math.floor(s / 3600);
+            const m = Math.floor((s % 3600) / 60);
             const r = s % 60;
+            if (h > 0) return `${h}:${m.toString().padStart(2, '0')}:${r.toString().padStart(2, '0')}`;
             return `${m}:${r.toString().padStart(2, '0')}`;
+        }
+
+        function playlistTotalSec() {
+            let sum = 0;
+            for (const t of tracks) {
+                if (Number.isFinite(t.duration) && t.duration > 0) sum += t.duration;
+            }
+            return sum;
+        }
+
+        function formatPlaylistStatus(suffix) {
+            const total = playlistTotalSec();
+            const totalPart = total > 0 ? ` · ${formatTime(total)}` : '';
+            return `${tracks.length} pistes${totalPart} — ${suffix}`;
         }
 
         function currentOffset() {
@@ -543,12 +566,34 @@
             tracks.forEach((track, i) => {
                 const li = document.createElement('li');
                 li.tabIndex = 0;
-                li.innerHTML = `<span class="num">${String(i + 1).padStart(2, '0')}</span><span>${track.name}</span>`;
+                const durLabel = (Number.isFinite(track.duration) && track.duration > 0)
+                    ? formatTime(track.duration)
+                    : '';
+                li.innerHTML = `<span class="num">${String(i + 1).padStart(2, '0')}</span><span>${track.name}</span><span class="dur">${durLabel}</span>`;
                 li.addEventListener('click', () => playTrack(i, 0));
                 li.addEventListener('pointerenter', () => scheduleWarm(i));
                 li.addEventListener('focus', () => scheduleWarm(i));
                 playlistEl.appendChild(li);
             });
+        }
+
+        async function loadDurationsMap() {
+            try {
+                const res = await fetch(`${API}/durations.json?ref=${BRANCH}`, {
+                    headers: apiHeaders(),
+                    cache: 'no-store'
+                });
+                if (!res.ok) return {};
+                const meta = await res.json();
+                if (meta.encoding === 'base64' && typeof meta.content === 'string') {
+                    const text = atob(meta.content.replace(/\n/g, ''));
+                    const data = JSON.parse(text);
+                    return (data && typeof data === 'object') ? data : {};
+                }
+                return {};
+            } catch (_) {
+                return {};
+            }
         }
 
         async function loadTrackList() {
@@ -561,14 +606,21 @@
                 throw new Error(`Liste des pistes : HTTP ${res.status} — ${body.slice(0, 200)}`);
             }
             const files = await res.json();
+            const durations = await loadDurationsMap();
             tracks = files
                 .filter(f => f.type === 'file' && f.name.toLowerCase().endsWith('.mp3'))
                 .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-                .map(f => ({
-                    name: f.name.replace(/\.mp3$/i, ''),
-                    path: f.path,
-                    sha: f.sha
-                }));
+                .map(f => {
+                    const name = f.name.replace(/\.mp3$/i, '');
+                    const raw = durations[name];
+                    const duration = (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) ? raw : null;
+                    return {
+                        name,
+                        path: f.path,
+                        sha: f.sha,
+                        duration
+                    };
+                });
             if (!tracks.length) throw new Error('Aucun MP3 trouvé dans le dépôt privé.');
             lastTrackListRefreshAt = Date.now();
         }
@@ -769,7 +821,7 @@
                         preloadStandby(currentIndex + 1);
                     }
                 } else {
-                    statusEl.textContent = `${tracks.length} pistes — liste actualisée`;
+                    statusEl.textContent = formatPlaylistStatus('liste actualisée');
                     updateTransportUi();
                 }
             } catch (e) {
@@ -1537,7 +1589,7 @@
                 ready = true;
                 setupMediaSessionHandlers();
                 renderPlaylist();
-                statusEl.textContent = `${tracks.length} pistes — prêt`;
+                statusEl.textContent = formatPlaylistStatus('prêt');
                 btnPlayPause.disabled = false;
                 btnPrev.disabled = false;
                 btnNext.disabled = currentIndex >= tracks.length - 1;

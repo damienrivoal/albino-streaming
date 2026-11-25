@@ -1,0 +1,33 @@
+---
+description: Parité multi-album — players HTML et tracks.py des deux playlists
+globs: "*.html"
+alwaysApply: true
+---
+
+# Parité multi-album
+
+L’écosystème a **deux playlists / albums** avec du code en miroir :
+
+| Album | Dépôt MP3 + `tracks.py` | Page player |
+|-------|-------------------------|-------------|
+| Brainsucked Society | `albino` | `index.html` |
+| BR4INSCK3D | `br4insck3d` | `br4insck3d.html` |
+
+## Players (`albino-streaming`)
+
+Quand on modifie le **player** (UI, logique audio, playlist, statut, contrôles, styles liés au lecteur), appliquer **le même changement** à **toutes** les pages HTML player (`index.html`, `br4insck3d.html`).
+
+Préserver uniquement ce qui est spécifique à l’album (`REPO`, `artworkUrl`, textes de marque).
+
+## `tracks.py` (dépôts album)
+
+Quand on modifie `tracks.py` (CLI, sync, génération de métadonnées comme `durations.json`, etc.), appliquer **le même changement** aux **deux** fichiers :
+
+- `albino/tracks.py`
+- `br4insck3d/tracks.py`
+
+Préserver uniquement le branding / libellés propres à chaque album (docstring, titre de menu).
+
+## Principe
+
+Ne pas laisser diverger le comportement partagé entre albums. Toujours traiter les deux côtés dans la même tâche.
