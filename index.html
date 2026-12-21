@@ -363,8 +363,10 @@
         // Hors focus (Android Chrome) : déclencher plus tôt + crossfade plus court.
         const HANDOFF_SEC = 0.28;
         const HANDOFF_SEC_HIDDEN = 2.0;
+        const HIDDEN_SWITCH_SEC = 0.4;
         const HTML_CROSSFADE_SEC = 0.2;
         const HTML_CROSSFADE_SEC_HIDDEN = 0.05;
+        const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
         const CROSSFADE_SEC = 0.05;
         const MAX_PAD_TRIM_SEC = 0.08;
         const LIST_REFRESH_MIN_MS = 30000;
@@ -398,6 +400,8 @@
         let crossfadeTimer = null;
         let crossfadeWait = null;
         let htmlWatchdogTimer = null;
+        let htmlPlayersUnlocked = false;
+        let htmlUnlocking = false;
         let activeStalled = false;
         // Prefetch standby seulement après canplay/playing de la piste active.
         let standbyPreloadAllowed = false;
@@ -762,7 +766,7 @@
             const bind = (action, handler) => {
                 try { navigator.mediaSession.setActionHandler(action, handler); } catch (_) {}
             };
-            bind('play', () => { if (!isPlaying) togglePlayPause(); });
+            bind('play', () => { unlockHtmlPlayers(); if (!isPlaying) togglePlayPause(); });
             bind('pause', () => { if (isPlaying) pause(); });
             bind('stop', () => {
                 pause();
@@ -770,8 +774,8 @@
                 updateProgressUi();
                 updateMediaSession();
             });
-            bind('previoustrack', () => { playPrev(); });
-            bind('nexttrack', () => { playNext(); });
+            bind('previoustrack', () => { unlockHtmlPlayers(); playPrev(); });
+            bind('nexttrack', () => { unlockHtmlPlayers(); playNext(); });
             bind('seekbackward', (d) => {
                 const skip = (d && d.seekOffset) || 10;
                 seekTo(Math.max(0, currentOffset() - skip));
@@ -867,7 +871,10 @@
                     ? formatTime(track.duration)
                     : '';
                 li.innerHTML = `<span class="num">${String(i + 1).padStart(2, '0')}</span><span>${track.name}</span><span class="dur">${durLabel}</span>`;
-                li.addEventListener('click', () => playTrack(i, 0));
+                li.addEventListener('click', () => {
+                    unlockHtmlPlayers();
+                    playTrack(i, 0);
+                });
                 li.addEventListener('pointerenter', () => scheduleWarm(i));
                 li.addEventListener('focus', () => scheduleWarm(i));
                 playlistEl.appendChild(li);
@@ -1219,7 +1226,6 @@
                 const url = await getBlobPlayUrl(index, { force: recover });
                 if (!audioSrcMatches(el, url)) {
                     el.src = url;
-                    el.load();
                 }
                 await waitMetadata(el);
                 if (sha) failedShas.delete(sha);
@@ -1388,7 +1394,110 @@
             });
         }
 
+        function unlockHtmlPlayers() {
+            if (!USE_HTML_ENGINE || htmlPlayersUnlocked) return;
+            htmlPlayersUnlocked = true;
+            htmlUnlocking = true;
+            let pendingCount = 2;
+            const done = () => {
+                pendingCount--;
+                if (pendingCount <= 0) htmlUnlocking = false;
+            };
+            [audioA, audioB].forEach((el) => {
+                try {
+                    if (!el.getAttribute('src')) el.src = SILENT_WAV;
+                    const pending = el.play();
+                    if (pending && typeof pending.then === 'function') {
+                        pending.then(() => {
+                            try { el.pause(); } catch (_) {}
+                            done();
+                        }).catch(() => {
+                            htmlPlayersUnlocked = false;
+                            done();
+                        });
+                    } else {
+                        try { el.pause(); } catch (_) {}
+                        done();
+                    }
+                } catch (_) {
+                    htmlPlayersUnlocked = false;
+                    done();
+                }
+            });
+        }
+
+        function prefetchNextBlob() {
+            const nextIndex = peekNextIndex();
+            if (nextIndex >= 0) getBlobPlayUrl(nextIndex).catch(() => {});
+        }
+
+        function playNextOnActiveElement(nextIndex) {
+            const sha = trackShaAt(nextIndex);
+            const url = sha ? blobUrls.get(sha) : null;
+            if (!url) return false;
+            const gen = ++playGeneration;
+            handoffArmed = false;
+            handoffDeferred = false;
+            clearHandoffTimer();
+            cancelHtmlCrossfade();
+            try { standby.pause(); } catch (_) {}
+            resetHtmlVolumes();
+            currentIndex = nextIndex;
+            syncPlayPosToIndex(nextIndex);
+            pauseOffset = 0;
+            isPlaying = true;
+            activeStalled = false;
+            standbyPreloadAllowed = true;
+            statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
+            updateTransportUi();
+            syncing = true;
+            try {
+                if (!audioSrcMatches(active, url)) active.src = url;
+                try { active.currentTime = 0; } catch (_) {}
+                setHtmlVolume(active, 1);
+                const pending = active.play();
+                const afterPlay = () => {
+                    if (gen !== playGeneration) return;
+                    syncing = false;
+                    startProgressLoop();
+                    scheduleHandoffFromActive();
+                    prefetchNextBlob();
+                    preloadStandby(peekNextIndex());
+                };
+                if (pending && typeof pending.then === 'function') {
+                    pending.then(afterPlay).catch((e) => {
+                        console.warn(e);
+                        syncing = false;
+                        if (gen !== playGeneration) return;
+                        playTrack(nextIndex, 0);
+                    });
+                } else {
+                    afterPlay();
+                }
+                return true;
+            } catch (e) {
+                console.warn(e);
+                syncing = false;
+                return false;
+            }
+        }
+
+        function maybeHiddenContinue() {
+            if (!isPlaying || seeking) return;
+            const nextIndex = peekNextIndex();
+            if (nextIndex < 0) return;
+            prefetchNextBlob();
+            const dur = active.duration;
+            if (!Number.isFinite(dur) || dur <= 0) return;
+            if (!active.ended && (dur - active.currentTime) > HIDDEN_SWITCH_SEC) return;
+            playNextOnActiveElement(nextIndex);
+        }
+
         function maybeHandoff() {
+            if (document.hidden) {
+                maybeHiddenContinue();
+                return;
+            }
             if (!isPlaying || handoffArmed || handoffDeferred || seeking || activeStalled) return;
             const dur = active.duration;
             if (!Number.isFinite(dur) || dur <= 0) return;
@@ -1492,6 +1601,7 @@
                 updateTransportUi();
                 startProgressLoop();
                 scheduleHandoffFromActive();
+                prefetchNextBlob();
                 preloadStandby(peekNextIndex());
             } catch (e) {
                 console.error(e);
@@ -1803,6 +1913,7 @@
                 pause();
                 return;
             }
+            unlockHtmlPlayers();
             if (USE_HTML_ENGINE && active.src && pauseOffset > 0 && Number.isFinite(active.duration)) {
                 try {
                     active.currentTime = pauseOffset;
@@ -1822,6 +1933,7 @@
         }
 
         async function playPrev() {
+            unlockHtmlPlayers();
             const pos = currentOffset();
             const prevIndex = peekPrevIndex();
             // > 3s (ou début de file) : retour au début ; sinon piste précédente
@@ -1834,6 +1946,7 @@
         }
 
         async function playNext() {
+            unlockHtmlPlayers();
             const nextIndex = peekNextIndex();
             if (nextIndex < 0) return;
             advancePlayCursor();
@@ -1969,6 +2082,7 @@
             activeStalled = false;
             const nextIndex = peekNextIndex();
             if (nextIndex >= 0) {
+                if (playNextOnActiveElement(nextIndex)) return;
                 endingAdvance = true;
                 advancePlayCursor();
                 Promise.resolve(startNextAfterEnd(nextIndex)).finally(() => { endingAdvance = false; });
@@ -2048,17 +2162,17 @@
             audioB.addEventListener('error', () => onHtmlMediaError(audioB));
             audioA.addEventListener('pause', () => {
                 if (audioA.ended) return;
-                if (!syncing && active === audioA && isPlaying) pause();
+                if (!syncing && !htmlUnlocking && active === audioA && isPlaying) pause();
             });
             audioB.addEventListener('pause', () => {
                 if (audioB.ended) return;
-                if (!syncing && active === audioB && isPlaying) pause();
+                if (!syncing && !htmlUnlocking && active === audioB && isPlaying) pause();
             });
             audioA.addEventListener('play', () => {
-                if (!syncing && active === audioA && !isPlaying && ready) togglePlayPause();
+                if (!syncing && !htmlUnlocking && active === audioA && !isPlaying && ready) togglePlayPause();
             });
             audioB.addEventListener('play', () => {
-                if (!syncing && active === audioB && !isPlaying && ready) togglePlayPause();
+                if (!syncing && !htmlUnlocking && active === audioB && !isPlaying && ready) togglePlayPause();
             });
         }
 
@@ -2068,7 +2182,8 @@
                 return;
             }
             updateMediaPosition();
-            if (USE_HTML_ENGINE && isPlaying && !handoffArmed) scheduleHandoffFromActive();
+            if (USE_HTML_ENGINE && active.ended && peekNextIndex() >= 0) onActiveEnded();
+            else if (USE_HTML_ENGINE && isPlaying && !handoffArmed) scheduleHandoffFromActive();
             refreshTrackList();
         });
 
