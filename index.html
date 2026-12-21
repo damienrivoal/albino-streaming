@@ -788,7 +788,10 @@
             let lastMediaPosAt = 0;
             const tick = () => {
                 updateProgressUi();
-                if (USE_HTML_ENGINE) maybeHandoff();
+                if (USE_HTML_ENGINE) {
+                    maybeHandoff();
+                    if (isPlaying && active.ended && !handoffArmed && !syncing) onActiveEnded();
+                }
                 const now = performance.now();
                 if (now - lastMediaPosAt > 500) {
                     updateMediaPosition();
@@ -1318,15 +1321,20 @@
             handoffArmed = true;
 
             (async () => {
-                if (gen !== playGeneration) return;
+                if (gen !== playGeneration) {
+                    abandonHandoff(false);
+                    return;
+                }
                 try {
                     await prepareElement(standby, nextIndex);
-                    if (gen !== playGeneration) return;
+                    if (gen !== playGeneration) {
+                        abandonHandoff(false);
+                        return;
+                    }
 
                     // Buffer suivant trop maigre : laisser ended → playTrack (évite crossfade mort).
                     if (standby.readyState < 2) {
-                        handoffArmed = false;
-                        handoffDeferred = true;
+                        abandonHandoff(true);
                         return;
                     }
 
@@ -1337,8 +1345,7 @@
                     if (gen !== playGeneration) {
                         try { standby.pause(); } catch (_) {}
                         resetHtmlVolumes();
-                        handoffArmed = false;
-                        scheduleHandoffFromActive();
+                        abandonHandoff(false);
                         return;
                     }
 
@@ -1347,8 +1354,7 @@
                     if (gen !== playGeneration) {
                         try { standby.pause(); } catch (_) {}
                         resetHtmlVolumes();
-                        handoffArmed = false;
-                        scheduleHandoffFromActive();
+                        abandonHandoff(false);
                         return;
                     }
 
@@ -1372,10 +1378,9 @@
                     console.error(e);
                     cancelHtmlCrossfade();
                     resetHtmlVolumes();
-                    handoffArmed = false;
-                    handoffDeferred = true;
                     const nextSha = trackShaAt(nextIndex);
                     if (nextSha) failedShas.add(nextSha);
+                    abandonHandoff(true);
                 }
             })();
         }
@@ -1820,6 +1825,16 @@
             }
         }
 
+        function abandonHandoff(deferred) {
+            handoffArmed = false;
+            handoffDeferred = !!deferred;
+            if (USE_HTML_ENGINE && isPlaying && active.ended) {
+                onActiveEnded();
+                return;
+            }
+            if (!deferred && isPlaying) scheduleHandoffFromActive();
+        }
+
         function onActiveEnded() {
             if (syncing || handoffArmed) return;
             handoffDeferred = false;
@@ -1901,9 +1916,11 @@
             audioA.addEventListener('error', () => onHtmlMediaError(audioA));
             audioB.addEventListener('error', () => onHtmlMediaError(audioB));
             audioA.addEventListener('pause', () => {
+                if (audioA.ended) return;
                 if (!syncing && active === audioA && isPlaying) pause();
             });
             audioB.addEventListener('pause', () => {
+                if (audioB.ended) return;
                 if (!syncing && active === audioB && isPlaying) pause();
             });
             audioA.addEventListener('play', () => {
