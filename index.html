@@ -790,7 +790,7 @@
                 updateProgressUi();
                 if (USE_HTML_ENGINE) {
                     maybeHandoff();
-                    if (isPlaying && active.ended && !handoffArmed && !syncing) onActiveEnded();
+                    if (isPlaying && active.ended && !syncing && (!handoffArmed || standby.paused)) onActiveEnded();
                 }
                 const now = performance.now();
                 if (now - lastMediaPosAt > 500) {
@@ -1202,7 +1202,12 @@
                     failedShas.add(sha);
                     hardInvalidateTrack(sha);
                 }
-                resetHtmlElements();
+                syncing = true;
+                try {
+                    el.removeAttribute('src');
+                    el.load();
+                } catch (_) {}
+                syncing = false;
                 const url = await getBlobPlayUrl(index, { force: true });
                 syncing = true;
                 try {
@@ -1835,14 +1840,31 @@
             if (!deferred && isPlaying) scheduleHandoffFromActive();
         }
 
+        function cancelArmedHandoff() {
+            playGeneration++;
+            handoffArmed = false;
+            handoffDeferred = false;
+            cancelHtmlCrossfade();
+            clearHandoffTimer();
+            try { standby.pause(); } catch (_) {}
+            resetHtmlVolumes();
+        }
+
+        let endingAdvance = false;
+
         function onActiveEnded() {
-            if (syncing || handoffArmed) return;
+            if (syncing || endingAdvance) return;
+            if (handoffArmed) {
+                if (!standby.paused && !standby.ended) return;
+                cancelArmedHandoff();
+            }
             handoffDeferred = false;
             activeStalled = false;
             const nextIndex = peekNextIndex();
             if (nextIndex >= 0) {
+                endingAdvance = true;
                 advancePlayCursor();
-                playTrack(nextIndex, 0);
+                Promise.resolve(playTrack(nextIndex, 0)).finally(() => { endingAdvance = false; });
                 return;
             }
             isPlaying = false;
@@ -1854,6 +1876,8 @@
 
         function onActiveBufferPressure(el) {
             if (el !== active || !isPlaying || syncing) return;
+            const dur = active.duration;
+            if (Number.isFinite(dur) && dur - active.currentTime <= 1.5) return;
             activeStalled = true;
             standbyPreloadAllowed = false;
         }
