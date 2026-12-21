@@ -556,7 +556,7 @@
             if (shuffleEnabled) commitUpcomingOrder();
         }
 
-        function rebuildPlayOrders({ pinCurrent = false } = {}) {
+        function rebuildPlayOrders({ pinCurrent = false, randomStart = false } = {}) {
             if (!tracks.length) {
                 playOrder = [];
                 upcomingOrder = [];
@@ -565,7 +565,12 @@
             }
             const currentSha = tracks[currentIndex]?.sha;
             if (shuffleEnabled) {
-                if (pinCurrent || !playOrder.length) {
+                if (randomStart) {
+                    playOrder = buildShuffledOrder();
+                    playPos = 0;
+                    const startIndex = resolvePlayIndex(playOrder[0]);
+                    if (startIndex >= 0) currentIndex = startIndex;
+                } else if (pinCurrent || !playOrder.length) {
                     playOrder = buildShuffledOrder({ pinSha: currentSha });
                     playPos = 0;
                 } else {
@@ -1627,13 +1632,20 @@
             }
         }
 
-        function toggleShuffle() {
+        async function toggleShuffle() {
             if (!ready) return;
             if (USE_HTML_ENGINE && handoffArmed) return;
-            shuffleEnabled = !shuffleEnabled;
-            rebuildPlayOrders({ pinCurrent: shuffleEnabled });
+            const enabling = !shuffleEnabled;
+            const wasPlaying = isPlaying;
+            shuffleEnabled = enabling;
+            rebuildPlayOrders(enabling ? { randomStart: true } : {});
+            pauseOffset = 0;
             if (USE_HTML_ENGINE) handoffDeferred = false;
             updateTransportUi();
+            if (enabling && wasPlaying) {
+                await playTrack(currentIndex, 0);
+                return;
+            }
             retargetStandbyAfterOrderChange();
         }
 
