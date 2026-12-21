@@ -362,7 +362,7 @@
         // Mobile HTML : anticiper + léger overlap. Desktop Web Audio garde CROSSFADE_SEC.
         // Hors focus (Android Chrome) : déclencher plus tôt + crossfade plus court.
         const HANDOFF_SEC = 0.28;
-        const HANDOFF_SEC_HIDDEN = 0.7;
+        const HANDOFF_SEC_HIDDEN = 2.0;
         const HTML_CROSSFADE_SEC = 0.2;
         const HTML_CROSSFADE_SEC_HIDDEN = 0.05;
         const CROSSFADE_SEC = 0.05;
@@ -395,6 +395,9 @@
         let handoffDeferred = false;
         let syncing = false;
         let crossfadeRaf = null;
+        let crossfadeTimer = null;
+        let crossfadeWait = null;
+        let htmlWatchdogTimer = null;
         let activeStalled = false;
         // Prefetch standby seulement après canplay/playing de la piste active.
         let standbyPreloadAllowed = false;
@@ -800,11 +803,34 @@
                 if (isPlaying) progressRaf = requestAnimationFrame(tick);
             };
             progressRaf = requestAnimationFrame(tick);
+            startHtmlWatchdog();
         }
 
         function stopProgressLoop() {
             if (progressRaf) cancelAnimationFrame(progressRaf);
             progressRaf = null;
+            stopHtmlWatchdog();
+        }
+
+        function stopHtmlWatchdog() {
+            if (htmlWatchdogTimer != null) {
+                clearInterval(htmlWatchdogTimer);
+                htmlWatchdogTimer = null;
+            }
+        }
+
+        function startHtmlWatchdog() {
+            stopHtmlWatchdog();
+            htmlWatchdogTimer = setInterval(() => {
+                if (!USE_HTML_ENGINE || !isPlaying || syncing || seeking) return;
+                if (!handoffArmed) maybeHandoff();
+                if (!active.ended) return;
+                if (handoffArmed && !standby.paused && !standby.ended) {
+                    finishHtmlHandoff(peekNextIndex());
+                    return;
+                }
+                if (!handoffArmed || standby.paused) onActiveEnded();
+            }, 250);
         }
 
         function updateTransportUi() {
@@ -1255,6 +1281,15 @@
                 cancelAnimationFrame(crossfadeRaf);
                 crossfadeRaf = null;
             }
+            if (crossfadeTimer != null) {
+                clearTimeout(crossfadeTimer);
+                crossfadeTimer = null;
+            }
+            if (crossfadeWait) {
+                const done = crossfadeWait;
+                crossfadeWait = null;
+                done();
+            }
         }
 
         function clearHandoffTimer() {
@@ -1289,28 +1324,67 @@
             armHandoff(remaining - handoffSec);
         }
 
+        function finishHtmlHandoff(nextIndex) {
+            if (!handoffArmed || nextIndex < 0) return;
+            cancelHtmlCrossfade();
+            clearHandoffTimer();
+            syncing = true;
+            try { active.pause(); } catch (_) {}
+            resetHtmlVolumes();
+            syncing = false;
+            swapPlayers();
+            currentIndex = nextIndex;
+            advancePlayCursor();
+            pauseOffset = 0;
+            handoffArmed = false;
+            handoffDeferred = false;
+            activeStalled = false;
+            standbyPreloadAllowed = true;
+            statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
+            updateTransportUi();
+            preloadStandby(peekNextIndex());
+            scheduleHandoffFromActive();
+        }
+
         function crossfadeHtmlVolumes(fromEl, toEl, durationSec) {
             return new Promise((resolve) => {
                 cancelHtmlCrossfade();
+                crossfadeWait = resolve;
+                const finish = () => {
+                    if (crossfadeWait !== resolve) return;
+                    crossfadeWait = null;
+                    if (crossfadeTimer != null) {
+                        clearTimeout(crossfadeTimer);
+                        crossfadeTimer = null;
+                    }
+                    resolve();
+                };
+                // Écran éteint : rAF et timers longs sont gelés, bascule immédiate.
+                if (document.hidden || durationSec <= 0.06) {
+                    setHtmlVolume(fromEl, 0);
+                    setHtmlVolume(toEl, 1);
+                    finish();
+                    return;
+                }
                 const start = performance.now();
                 const durMs = Math.max(32, durationSec * 1000);
                 setHtmlVolume(fromEl, 1);
                 setHtmlVolume(toEl, 0);
-                const step = (now) => {
-                    const t = Math.min(1, (now - start) / durMs);
+                const step = () => {
+                    const t = Math.min(1, (performance.now() - start) / durMs);
                     // Equal-power : plus doux qu'un fade linéaire sur un court overlap.
                     const fadeOut = Math.cos(t * Math.PI / 2);
                     const fadeIn = Math.sin(t * Math.PI / 2);
                     setHtmlVolume(fromEl, fadeOut);
                     setHtmlVolume(toEl, fadeIn);
                     if (t < 1) {
-                        crossfadeRaf = requestAnimationFrame(step);
+                        crossfadeTimer = setTimeout(step, 32);
                     } else {
-                        crossfadeRaf = null;
-                        resolve();
+                        crossfadeTimer = null;
+                        finish();
                     }
                 };
-                crossfadeRaf = requestAnimationFrame(step);
+                crossfadeTimer = setTimeout(step, 32);
             });
         }
 
@@ -1356,29 +1430,16 @@
 
                     const fadeSec = Math.min(effectiveCrossfadeSec(), Math.max(0.05, dur - active.currentTime));
                     await crossfadeHtmlVolumes(active, standby, fadeSec);
-                    if (gen !== playGeneration) {
-                        try { standby.pause(); } catch (_) {}
-                        resetHtmlVolumes();
-                        abandonHandoff(false);
+                    if (gen !== playGeneration || !handoffArmed) {
+                        if (gen !== playGeneration) {
+                            try { standby.pause(); } catch (_) {}
+                            resetHtmlVolumes();
+                            abandonHandoff(false);
+                        }
                         return;
                     }
 
-                    syncing = true;
-                    try { active.pause(); } catch (_) {}
-                    resetHtmlVolumes();
-                    syncing = false;
-                    swapPlayers();
-                    currentIndex = nextIndex;
-                    advancePlayCursor();
-                    pauseOffset = 0;
-                    handoffArmed = false;
-                    handoffDeferred = false;
-                    activeStalled = false;
-                    standbyPreloadAllowed = true;
-                    statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
-                    updateTransportUi();
-                    preloadStandby(peekNextIndex());
-                    scheduleHandoffFromActive();
+                    finishHtmlHandoff(nextIndex);
                 } catch (e) {
                     console.error(e);
                     cancelHtmlCrossfade();
@@ -1411,7 +1472,10 @@
                 syncing = true;
                 standby.pause();
                 await prepareElement(active, index, { forceRecover: recover });
-                if (gen !== playGeneration) return;
+                if (gen !== playGeneration) {
+                    syncing = false;
+                    return;
+                }
 
                 offset = Math.max(0, Math.min(offset, Math.max(0, active.duration - 0.05)));
                 active.currentTime = offset;
@@ -1852,10 +1916,53 @@
 
         let endingAdvance = false;
 
+        function standbyReadyFor(index) {
+            const sha = trackShaAt(index);
+            const url = sha ? blobUrls.get(sha) : null;
+            return !!(url && audioSrcMatches(standby, url) && standby.readyState >= 2 && Number.isFinite(standby.duration) && standby.duration > 0);
+        }
+
+        async function startNextAfterEnd(nextIndex) {
+            if (standbyReadyFor(nextIndex)) {
+                const gen = ++playGeneration;
+                try {
+                    syncing = true;
+                    try { active.pause(); } catch (_) {}
+                    standby.currentTime = 0;
+                    setHtmlVolume(standby, 1);
+                    await standby.play();
+                    syncing = false;
+                    if (gen !== playGeneration) return;
+                    swapPlayers();
+                    currentIndex = nextIndex;
+                    syncPlayPosToIndex(currentIndex);
+                    pauseOffset = 0;
+                    isPlaying = true;
+                    handoffArmed = false;
+                    handoffDeferred = false;
+                    activeStalled = false;
+                    standbyPreloadAllowed = true;
+                    statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
+                    updateTransportUi();
+                    startProgressLoop();
+                    scheduleHandoffFromActive();
+                    preloadStandby(peekNextIndex());
+                    return;
+                } catch (e) {
+                    console.warn(e);
+                    syncing = false;
+                }
+            }
+            await playTrack(nextIndex, 0);
+        }
+
         function onActiveEnded() {
             if (syncing || endingAdvance) return;
             if (handoffArmed) {
-                if (!standby.paused && !standby.ended) return;
+                if (!standby.paused && !standby.ended) {
+                    finishHtmlHandoff(peekNextIndex());
+                    return;
+                }
                 cancelArmedHandoff();
             }
             handoffDeferred = false;
@@ -1864,7 +1971,7 @@
             if (nextIndex >= 0) {
                 endingAdvance = true;
                 advancePlayCursor();
-                Promise.resolve(playTrack(nextIndex, 0)).finally(() => { endingAdvance = false; });
+                Promise.resolve(startNextAfterEnd(nextIndex)).finally(() => { endingAdvance = false; });
                 return;
             }
             isPlaying = false;
