@@ -189,6 +189,18 @@
             width: 28px;
             height: 28px;
         }
+        .controls #btnShuffle {
+            background: #333;
+            color: var(--muted);
+        }
+        .controls #btnShuffle[aria-pressed="true"] {
+            background: var(--accent);
+            color: white;
+        }
+        .controls #btnShuffle:hover:not(:disabled) { background: #444; }
+        .controls #btnShuffle[aria-pressed="true"]:hover:not(:disabled) {
+            background: var(--accent-hover);
+        }
         .playlist-label {
             font-size: 12px;
             text-transform: uppercase;
@@ -299,6 +311,9 @@
             </div>
 
             <div class="controls">
+                <button type="button" id="btnShuffle" title="Lecture aléatoire" aria-label="Lecture aléatoire" aria-pressed="false" disabled>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+                </button>
                 <button type="button" id="btnPrev" title="Précédent" aria-label="Précédent" disabled>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2.5v12H6V6zm3.5 6 8.5 6V6l-8.5 6z"/></svg>
                 </button>
@@ -341,6 +356,10 @@
         let ready = false;
 
         let currentIndex = 0;
+        let shuffleEnabled = false;
+        let playOrder = [];
+        let playPos = 0;
+        let upcomingOrder = [];
         let isPlaying = false;
         let pauseOffset = 0;
         let playGeneration = 0;
@@ -389,6 +408,7 @@
         const seekEl = document.getElementById('seek');
         const timeCurrentEl = document.getElementById('timeCurrent');
         const timeDurationEl = document.getElementById('timeDuration');
+        const btnShuffle = document.getElementById('btnShuffle');
         const btnPrev = document.getElementById('btnPrev');
         const btnPlayPause = document.getElementById('btnPlayPause');
         const btnNext = document.getElementById('btnNext');
@@ -438,6 +458,151 @@
 
         function trackShaAt(index) {
             return tracks[index]?.sha;
+        }
+
+        function albumShas() {
+            return tracks.map(t => t.sha).filter(Boolean);
+        }
+
+        function resolvePlayIndex(sha) {
+            if (!sha) return -1;
+            return tracks.findIndex(t => t.sha === sha);
+        }
+
+        function shuffleInPlace(list) {
+            for (let i = list.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                const tmp = list[i];
+                list[i] = list[j];
+                list[j] = tmp;
+            }
+            return list;
+        }
+
+        function buildShuffledOrder({ pinSha = null, avoidFirstSha = null } = {}) {
+            const shas = albumShas();
+            if (!shas.length) return [];
+            if (pinSha && shas.includes(pinSha)) {
+                const rest = shuffleInPlace(shas.filter(s => s !== pinSha));
+                return [pinSha, ...rest];
+            }
+            const order = shuffleInPlace(shas.slice());
+            if (avoidFirstSha && order.length > 1 && order[0] === avoidFirstSha) {
+                const j = 1 + Math.floor(Math.random() * (order.length - 1));
+                const tmp = order[0];
+                order[0] = order[j];
+                order[j] = tmp;
+            }
+            return order;
+        }
+
+        function remapOrderToPlaylist(order) {
+            const valid = new Set(albumShas());
+            const kept = [];
+            const seen = new Set();
+            for (const sha of order) {
+                if (valid.has(sha) && !seen.has(sha)) {
+                    kept.push(sha);
+                    seen.add(sha);
+                }
+            }
+            for (const sha of albumShas()) {
+                if (!seen.has(sha)) kept.push(sha);
+            }
+            return kept;
+        }
+
+        function sequentialOrder() {
+            return albumShas();
+        }
+
+        function ensureUpcomingOrder() {
+            if (!shuffleEnabled || !tracks.length) {
+                upcomingOrder = [];
+                return;
+            }
+            const valid = new Set(albumShas());
+            const intact = upcomingOrder.length === tracks.length &&
+                upcomingOrder.every(sha => valid.has(sha));
+            if (intact) return;
+            const lastSha = playOrder[playOrder.length - 1] || tracks[currentIndex]?.sha;
+            upcomingOrder = buildShuffledOrder({ avoidFirstSha: lastSha });
+        }
+
+        function commitUpcomingOrder() {
+            if (!shuffleEnabled) return;
+            ensureUpcomingOrder();
+            playOrder = upcomingOrder.slice();
+            playPos = 0;
+            upcomingOrder = [];
+            ensureUpcomingOrder();
+        }
+
+        function syncPlayPosToIndex(index) {
+            const sha = tracks[index]?.sha;
+            if (!sha || !playOrder.length) {
+                playPos = 0;
+                return;
+            }
+            const pos = playOrder.indexOf(sha);
+            playPos = pos >= 0 ? pos : 0;
+        }
+
+        function advancePlayCursor() {
+            if (playPos + 1 < playOrder.length) {
+                playPos += 1;
+                return;
+            }
+            if (shuffleEnabled) commitUpcomingOrder();
+        }
+
+        function rebuildPlayOrders({ pinCurrent = false } = {}) {
+            if (!tracks.length) {
+                playOrder = [];
+                upcomingOrder = [];
+                playPos = 0;
+                return;
+            }
+            const currentSha = tracks[currentIndex]?.sha;
+            if (shuffleEnabled) {
+                if (pinCurrent || !playOrder.length) {
+                    playOrder = buildShuffledOrder({ pinSha: currentSha });
+                    playPos = 0;
+                } else {
+                    playOrder = remapOrderToPlaylist(playOrder);
+                    syncPlayPosToIndex(currentIndex);
+                }
+                upcomingOrder = [];
+                ensureUpcomingOrder();
+            } else {
+                playOrder = sequentialOrder();
+                upcomingOrder = [];
+                syncPlayPosToIndex(currentIndex);
+            }
+        }
+
+        function shaAtPlayOffset(delta) {
+            if (!playOrder.length) return null;
+            const target = playPos + delta;
+            if (target >= 0 && target < playOrder.length) return playOrder[target];
+            if (!shuffleEnabled) return null;
+            if (target < 0) return null;
+            ensureUpcomingOrder();
+            const intoNext = target - playOrder.length;
+            if (intoNext >= 0 && intoNext < upcomingOrder.length) return upcomingOrder[intoNext];
+            return null;
+        }
+
+        function indexAtPlayOffset(delta) {
+            return resolvePlayIndex(shaAtPlayOffset(delta));
+        }
+
+        function peekNextIndex() {
+            return indexAtPlayOffset(1);
+        }
+
+        function peekPrevIndex() {
+            return indexAtPlayOffset(-1);
         }
 
         function currentDuration() {
@@ -547,7 +712,11 @@
             btnPlayPause.title = isPlaying ? 'Pause' : 'Lecture';
             btnPlayPause.setAttribute('aria-label', isPlaying ? 'Pause' : 'Lecture');
             btnPrev.disabled = !ready;
-            btnNext.disabled = !ready || currentIndex >= tracks.length - 1;
+            btnNext.disabled = !ready || peekNextIndex() < 0;
+            btnShuffle.disabled = !ready;
+            btnShuffle.setAttribute('aria-pressed', shuffleEnabled ? 'true' : 'false');
+            btnShuffle.title = shuffleEnabled ? 'Désactiver la lecture aléatoire' : 'Lecture aléatoire';
+            btnShuffle.setAttribute('aria-label', btnShuffle.title);
             const canSeek = USE_HTML_ENGINE
                 ? (Number.isFinite(active.duration) && active.duration > 0)
                 : decoded.has(trackShaAt(currentIndex));
@@ -627,8 +796,10 @@
 
         function pruneArrayBuffers(around) {
             const keep = new Set();
-            for (let i = around - 1; i <= around + 2; i++) {
-                const sha = trackShaAt(i);
+            const aroundSha = trackShaAt(around);
+            if (aroundSha) keep.add(aroundSha);
+            for (const delta of [-1, 0, 1, 2]) {
+                const sha = shaAtPlayOffset(delta);
                 if (sha) keep.add(sha);
             }
             for (const key of [...arrayBuffers.keys()]) {
@@ -735,7 +906,7 @@
 
         function scheduleWarm(index) {
             if (USE_HTML_ENGINE) {
-                if (isPlaying && (index !== currentIndex + 1 || activeStalled || !standbyPreloadAllowed)) return;
+                if (isPlaying && (index !== peekNextIndex() || activeStalled || !standbyPreloadAllowed)) return;
                 warmTarget = index;
                 if (warmTimer != null) clearTimeout(warmTimer);
                 warmTimer = setTimeout(() => {
@@ -755,7 +926,7 @@
         function scheduleIdleWarm(around = currentIndex) {
             if (USE_HTML_ENGINE) return;
             const run = () => {
-                for (const i of [around, around + 1, around + 2, around - 1]) {
+                for (const i of [around, indexAtPlayOffset(1), indexAtPlayOffset(2), indexAtPlayOffset(-1)]) {
                     if (i >= 0 && i < tracks.length) warmTrack(i);
                 }
             };
@@ -770,7 +941,7 @@
             if (index < 0 || index >= tracks.length) return;
             if (USE_HTML_ENGINE) {
                 if (activeStalled || !standbyPreloadAllowed) return;
-                if (isPlaying && index !== currentIndex + 1) return;
+                if (isPlaying && index !== peekNextIndex()) return;
                 getBlobPlayUrl(index).catch(e => console.warn('warmTrack', e));
                 return;
             }
@@ -809,6 +980,15 @@
                 const shaChanged = tracks[newIndex]?.sha !== prevSha;
                 pruneCachesToPlaylist();
                 currentIndex = newIndex;
+                if (shuffleEnabled) {
+                    playOrder = remapOrderToPlaylist(playOrder);
+                    upcomingOrder = upcomingOrder.length ? remapOrderToPlaylist(upcomingOrder) : [];
+                    ensureUpcomingOrder();
+                } else {
+                    playOrder = sequentialOrder();
+                    upcomingOrder = [];
+                }
+                syncPlayPosToIndex(currentIndex);
                 renderPlaylist();
 
                 if (isPlaying && shaChanged) {
@@ -818,7 +998,7 @@
                     statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
                     updateTransportUi();
                     if (USE_HTML_ENGINE && standbyPreloadAllowed && !activeStalled) {
-                        preloadStandby(currentIndex + 1);
+                        preloadStandby(peekNextIndex());
                     }
                 } else {
                     statusEl.textContent = formatPlaylistStatus('liste actualisée');
@@ -844,7 +1024,7 @@
 
         function pruneBlobUrls(around) {
             const keep = new Set();
-            for (const i of [around, currentIndex, currentIndex + 1]) {
+            for (const i of [around, currentIndex, peekNextIndex()]) {
                 const sha = trackShaAt(i);
                 if (sha) keep.add(sha);
             }
@@ -995,9 +1175,8 @@
             const dur = active.duration;
             if (!Number.isFinite(dur) || dur <= 0) return;
             if (dur - active.currentTime > HANDOFF_SEC) return;
-            if (currentIndex + 1 >= tracks.length) return;
-
-            const nextIndex = currentIndex + 1;
+            const nextIndex = peekNextIndex();
+            if (nextIndex < 0) return;
             const gen = playGeneration;
             handoffArmed = true;
 
@@ -1039,6 +1218,7 @@
                     syncing = false;
                     swapPlayers();
                     currentIndex = nextIndex;
+                    advancePlayCursor();
                     pauseOffset = 0;
                     handoffArmed = false;
                     handoffDeferred = false;
@@ -1046,7 +1226,7 @@
                     standbyPreloadAllowed = true;
                     statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
                     updateTransportUi();
-                    preloadStandby(currentIndex + 1);
+                    preloadStandby(peekNextIndex());
                 } catch (e) {
                     console.error(e);
                     cancelHtmlCrossfade();
@@ -1091,9 +1271,11 @@
 
                 isPlaying = true;
                 activeStalled = false;
+                standbyPreloadAllowed = true;
                 statusEl.textContent = `Piste ${index + 1} / ${tracks.length}`;
                 updateTransportUi();
                 startProgressLoop();
+                preloadStandby(peekNextIndex());
             } catch (e) {
                 console.error(e);
                 syncing = false;
@@ -1132,8 +1314,10 @@
 
         function pruneDecoded(around) {
             const keep = new Set();
-            for (let i = around - 1; i <= around + 2; i++) {
-                const sha = trackShaAt(i);
+            const aroundSha = trackShaAt(around);
+            if (aroundSha) keep.add(aroundSha);
+            for (const delta of [-1, 0, 1, 2]) {
+                const sha = shaAtPlayOffset(delta);
                 if (sha) keep.add(sha);
             }
             for (const key of [...decoded.keys()]) {
@@ -1230,7 +1414,9 @@
             const fade = Math.min(CROSSFADE_SEC, Math.max(0.01, duration / 3));
             const fadeStart = endTime - fade;
 
-            if (index + 1 >= tracks.length) {
+            syncPlayPosToIndex(index);
+            const nextIndex = peekNextIndex();
+            if (nextIndex < 0) {
                 if (currentGainNode) {
                     currentGainNode.gain.setValueAtTime(1, Math.max(audioCtx.currentTime, fadeStart));
                     currentGainNode.gain.linearRampToValueAtTime(0.0001, endTime);
@@ -1246,9 +1432,9 @@
                 return;
             }
 
-            getDecoded(index + 1).then(() => {
+            getDecoded(nextIndex).then(() => {
                 if (gen !== playGeneration) return;
-                const nextSha = trackShaAt(index + 1);
+                const nextSha = trackShaAt(nextIndex);
                 const nextBuf = ensureTrimmed(nextSha);
                 if (!nextBuf) throw new Error('Buffer suivant indisponible');
                 const nextGain = audioCtx.createGain();
@@ -1273,13 +1459,14 @@
                     activeSource = ns;
                     activeGain = nextGain;
                     pendingNextSource = pendingNextGain = null;
-                    currentIndex = index + 1;
+                    currentIndex = nextIndex;
+                    advancePlayCursor();
                     startedAtCtx = fadeStart;
                     startedAtOffset = 0;
                     pauseOffset = 0;
                     pruneDecoded(currentIndex);
-                    if (currentIndex + 1 < tracks.length) getDecoded(currentIndex + 1);
-                    if (currentIndex + 2 < tracks.length) getDecoded(currentIndex + 2);
+                    if (indexAtPlayOffset(1) >= 0) getDecoded(indexAtPlayOffset(1));
+                    if (indexAtPlayOffset(2) >= 0) getDecoded(indexAtPlayOffset(2));
                     statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
                     updateTransportUi();
                     scheduleIdleWarm(currentIndex);
@@ -1306,9 +1493,9 @@
             updateTransportUi();
 
             try {
-                if (index + 1 < tracks.length) getDecoded(index + 1);
-                if (index + 2 < tracks.length) getDecoded(index + 2);
-                if (index - 1 >= 0) getDecoded(index - 1);
+                if (indexAtPlayOffset(1) >= 0) getDecoded(indexAtPlayOffset(1));
+                if (indexAtPlayOffset(2) >= 0) getDecoded(indexAtPlayOffset(2));
+                if (indexAtPlayOffset(-1) >= 0) getDecoded(indexAtPlayOffset(-1));
 
                 const buffer = await getDecoded(index);
                 if (gen !== playGeneration) return;
@@ -1381,6 +1568,7 @@
 
         async function playTrack(index, offset = 0) {
             if (!ready) return;
+            syncPlayPosToIndex(index);
             if (USE_HTML_ENGINE) return playTrackHtml(index, offset);
             return playTrackWebAudio(index, offset);
         }
@@ -1406,7 +1594,7 @@
                     statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
                     updateTransportUi();
                     startProgressLoop();
-                    preloadStandby(currentIndex + 1);
+                    preloadStandby(peekNextIndex());
                     return;
                 } catch (_) {}
             }
@@ -1415,18 +1603,38 @@
 
         async function playPrev() {
             const pos = currentOffset();
-            // > 3s (ou piste 1) : retour au début ; sinon piste précédente
-            if (pos > 3 || currentIndex <= 0) {
+            const prevIndex = peekPrevIndex();
+            // > 3s (ou début de file) : retour au début ; sinon piste précédente
+            if (pos > 3 || prevIndex < 0) {
                 if (USE_HTML_ENGINE) await seekTo(0);
                 else await playTrack(currentIndex, 0);
                 return;
             }
-            await playTrack(currentIndex - 1, 0);
+            await playTrack(prevIndex, 0);
         }
 
         async function playNext() {
-            if (currentIndex >= tracks.length - 1) return;
-            await playTrack(currentIndex + 1, 0);
+            const nextIndex = peekNextIndex();
+            if (nextIndex < 0) return;
+            advancePlayCursor();
+            await playTrack(nextIndex, 0);
+        }
+
+        function retargetStandbyAfterOrderChange() {
+            if (!USE_HTML_ENGINE) return;
+            if (isPlaying && standbyPreloadAllowed && !activeStalled) {
+                preloadStandby(peekNextIndex());
+            }
+        }
+
+        function toggleShuffle() {
+            if (!ready) return;
+            if (USE_HTML_ENGINE && handoffArmed) return;
+            shuffleEnabled = !shuffleEnabled;
+            rebuildPlayOrders({ pinCurrent: shuffleEnabled });
+            if (USE_HTML_ENGINE) handoffDeferred = false;
+            updateTransportUi();
+            retargetStandbyAfterOrderChange();
         }
 
         async function seekTo(offset) {
@@ -1457,8 +1665,10 @@
             if (syncing || handoffArmed) return;
             handoffDeferred = false;
             activeStalled = false;
-            if (currentIndex + 1 < tracks.length) {
-                playTrack(currentIndex + 1, 0);
+            const nextIndex = peekNextIndex();
+            if (nextIndex >= 0) {
+                advancePlayCursor();
+                playTrack(nextIndex, 0);
                 return;
             }
             isPlaying = false;
@@ -1480,7 +1690,7 @@
             activeStalled = false;
             if (!standbyPreloadAllowed || wasStalled) {
                 standbyPreloadAllowed = true;
-                preloadStandby(currentIndex + 1);
+                preloadStandby(peekNextIndex());
             }
         }
 
@@ -1504,7 +1714,7 @@
                 return;
             }
             if (el === standby) {
-                const sha = trackShaAt(currentIndex + 1);
+                const sha = trackShaAt(peekNextIndex());
                 if (sha) {
                     failedShas.add(sha);
                     hardInvalidateTrack(sha);
@@ -1578,21 +1788,24 @@
             refreshTrackList({ force: true });
         });
 
+        btnShuffle.addEventListener('click', () => toggleShuffle());
         btnPlayPause.addEventListener('click', () => togglePlayPause());
         btnPrev.addEventListener('click', () => playPrev());
         btnNext.addEventListener('click', () => playNext());
-        [btnPlayPause, btnPrev, btnNext].forEach(clearButtonFocus);
+        [btnShuffle, btnPlayPause, btnPrev, btnNext].forEach(clearButtonFocus);
 
         (async function init() {
             try {
                 await loadTrackList();
+                rebuildPlayOrders();
                 ready = true;
                 setupMediaSessionHandlers();
                 renderPlaylist();
                 statusEl.textContent = formatPlaylistStatus('prêt');
                 btnPlayPause.disabled = false;
                 btnPrev.disabled = false;
-                btnNext.disabled = currentIndex >= tracks.length - 1;
+                btnShuffle.disabled = false;
+                btnNext.disabled = peekNextIndex() < 0;
                 trackTitleEl.textContent = tracks[0].name;
                 updateTransportUi();
                 scheduleIdleWarm(0);
