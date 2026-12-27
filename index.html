@@ -256,6 +256,14 @@
             color: var(--muted);
             font-variant-numeric: tabular-nums;
         }
+        .order-link {
+            display: inline-block;
+            margin-top: 10px;
+            color: #5a5a5a;
+            text-decoration: none;
+            font-size: 11px;
+        }
+        .order-link:hover { color: var(--muted); }
 
         @media (max-width: 520px) {
             body {
@@ -307,6 +315,7 @@
                 padding-top: 10px;
                 border-top-color: #1f1f1f;
             }
+            .order-link { margin: 10px 14px 0; }
         }
     </style>
 </head>
@@ -343,6 +352,7 @@
 
         <p class="playlist-label">Playlist</p>
         <ul id="playlist"></ul>
+        <a class="order-link" href="order.html">ordre</a>
         <time class="deploy-stamp" id="deployStamp" hidden></time>
     </div>
 

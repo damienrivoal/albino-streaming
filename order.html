@@ -1,0 +1,3083 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0d0d0d">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Ordre album">
+    <link rel="icon" href="artwork.png" type="image/png">
+    <link rel="apple-touch-icon" href="artwork.png">
+    <link rel="shortcut icon" href="artwork.png" type="image/png">
+    <title>Ordre — Brainsucked Society</title>
+    <style>
+        :root {
+            --bg: #0d0d0d;
+            --panel: #1a1a1a;
+            --text: #f1f1f1;
+            --muted: #8a8a8a;
+            --accent: #e50914;
+            --accent-hover: #b20710;
+            --track: #2a2a2a;
+            --active: #2c1517;
+            --safe-top: env(safe-area-inset-top, 0px);
+            --safe-bottom: env(safe-area-inset-bottom, 0px);
+            --safe-left: env(safe-area-inset-left, 0px);
+            --safe-right: env(safe-area-inset-right, 0px);
+        }
+        * { box-sizing: border-box; }
+        html { -webkit-text-size-adjust: 100%; }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            margin: 0;
+            min-height: 100vh;
+            min-height: 100dvh;
+            display: flex;
+            align-items: flex-start;
+            justify-content: center;
+            padding: calc(24px + var(--safe-top)) calc(16px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(16px + var(--safe-left));
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+        .player-box {
+            background: var(--panel);
+            padding: 24px;
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+            width: min(980px, 100%);
+        }
+        .workspace {
+            display: grid;
+            grid-template-columns: minmax(280px, 380px) 1fr;
+            gap: 22px;
+            align-items: start;
+        }
+        .workspace > * { min-width: 0; }
+        .back-link, .order-link {
+            color: var(--muted);
+            text-decoration: none;
+            font-size: 12px;
+        }
+        .back-link:hover, .order-link:hover { color: var(--text); }
+        .tabs {
+            display: flex;
+            gap: 8px;
+            margin: 0 0 14px;
+        }
+        .tabs button {
+            background: #2a2a2a;
+            color: var(--muted);
+            border: none;
+            border-radius: 999px;
+            padding: 8px 12px;
+            cursor: pointer;
+            font-size: 13px;
+        }
+        .tabs button[aria-selected="true"] {
+            background: var(--accent);
+            color: #fff;
+        }
+        .panel { display: none; }
+        .panel.active { display: block; }
+        .rating-box, .tool-card {
+            background: #141414;
+            border: 1px solid #262626;
+            border-radius: 10px;
+            padding: 14px;
+            margin-bottom: 14px;
+        }
+        .rating-box h2, .tool-card h2 {
+            margin: 0 0 8px;
+            font-size: 0.95rem;
+        }
+        .pair-label {
+            margin: 0 0 10px;
+            color: var(--muted);
+            font-size: 13px;
+            line-height: 1.4;
+        }
+        .score-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .score-row button {
+            width: 36px;
+            height: 36px;
+            border: none;
+            border-radius: 8px;
+            background: #2a2a2a;
+            color: var(--text);
+            cursor: pointer;
+        }
+        .score-row button:hover:not(:disabled) { background: #3a3a3a; }
+        .score-row button:disabled { opacity: 0.35; cursor: not-allowed; }
+        .hint, .save-status, .coverage {
+            margin: 8px 0 0;
+            color: var(--muted);
+            font-size: 12px;
+            line-height: 1.4;
+        }
+        .save-status.ok { color: #8fdf9f; }
+        .save-status.err { color: #ff8a8a; }
+        .toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        .toolbar input, .toolbar select, .toolbar button, .builder-actions button {
+            background: #2a2a2a;
+            color: var(--text);
+            border: 1px solid #333;
+            border-radius: 8px;
+            padding: 8px 10px;
+            font-size: 13px;
+        }
+        .toolbar button, .builder-actions button { cursor: pointer; }
+        .toolbar button.primary, .builder-actions button.primary {
+            background: var(--accent);
+            border-color: var(--accent);
+        }
+        table.stats, table.matrix {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+        table.stats th, table.stats td, table.matrix th, table.matrix td {
+            border-bottom: 1px solid #262626;
+            padding: 6px 6px;
+            text-align: left;
+            vertical-align: top;
+        }
+        table.stats th { color: var(--muted); font-weight: 600; cursor: pointer; }
+        .table-wrap, .matrix-wrap {
+            overflow: auto;
+            max-width: 100%;
+            max-height: 420px;
+            border: 1px solid #262626;
+            border-radius: 8px;
+        }
+        table.matrix { width: max-content; min-width: 100%; }
+        table.matrix th, table.matrix td {
+            text-align: center;
+            min-width: 34px;
+            font-variant-numeric: tabular-nums;
+        }
+        table.matrix th.row-h, table.matrix td.row-h {
+            position: sticky;
+            left: 0;
+            background: #141414;
+            text-align: left;
+            min-width: 140px;
+            max-width: 180px;
+        }
+        .avg-high { background: #1d3b24; }
+        .avg-mid { background: #3b3418; }
+        .avg-low { background: #3b1d1d; }
+        .avg-none { color: #666; }
+        .builder-list, .pool-list, .version-list {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+        }
+        .builder-list li, .pool-list li, .version-list li {
+            display: grid;
+            grid-template-columns: 28px 1fr auto;
+            gap: 8px;
+            align-items: center;
+            padding: 8px;
+            border-bottom: 1px solid #222;
+            font-size: 13px;
+        }
+        .pool-list li { cursor: pointer; }
+        .pool-list li:hover, .version-list li:hover { background: #1d1d1d; }
+        .link-score { color: var(--muted); font-variant-numeric: tabular-nums; }
+        .builder-actions { display: flex; gap: 4px; }
+        .builder-actions button { padding: 4px 7px; }
+        .split-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+        .player-top {
+            margin-bottom: 8px;
+        }
+        .artwork {
+            display: block;
+            width: min(240px, 70%);
+            height: auto;
+            aspect-ratio: 1 / 1;
+            object-fit: contain;
+            border-radius: 8px;
+            margin: 0 auto 18px;
+            background: transparent;
+        }
+        h1 {
+            margin: 0 0 6px;
+            font-size: 1.15rem;
+            font-weight: 700;
+        }
+        #status {
+            margin: 0 0 14px;
+            font-size: 13px;
+            color: var(--muted);
+            min-height: 1.2em;
+        }
+        #trackTitle {
+            margin: 0 0 14px;
+            font-size: 1rem;
+            font-weight: 600;
+            line-height: 1.35;
+            min-height: 2.7em;
+            overflow-wrap: anywhere;
+        }
+        .progress-row {
+            display: grid;
+            grid-template-columns: 42px 1fr 42px;
+            gap: 10px;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+        .time {
+            font-size: 12px;
+            color: var(--muted);
+            font-variant-numeric: tabular-nums;
+        }
+        .time.end { text-align: right; }
+        #seek {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 28px;
+            margin: 0;
+            background: transparent;
+            outline: none;
+            cursor: pointer;
+            touch-action: none;
+        }
+        #seek::-webkit-slider-runnable-track {
+            height: 6px;
+            border-radius: 3px;
+            background: var(--track);
+        }
+        #seek::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 20px;
+            height: 20px;
+            margin-top: -7px;
+            border-radius: 50%;
+            background: var(--accent);
+            cursor: pointer;
+            box-shadow: 0 0 0 4px rgba(229, 9, 20, 0.2);
+        }
+        #seek::-moz-range-track {
+            height: 6px;
+            border-radius: 3px;
+            background: var(--track);
+        }
+        #seek::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            border: none;
+            border-radius: 50%;
+            background: var(--accent);
+            cursor: pointer;
+        }
+        .controls {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+        .controls button {
+            background: var(--accent);
+            color: white;
+            border: none;
+            border-radius: 50%;
+            width: 48px;
+            height: 48px;
+            font-size: 16px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.2s;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        .controls button:hover:not(:disabled) { background: var(--accent-hover); }
+        .controls button:active:not(:disabled) { transform: scale(0.96); }
+        .controls button:disabled { opacity: 0.4; cursor: not-allowed; }
+        .controls button,
+        .controls button:focus,
+        .controls button:focus-visible,
+        .controls button:active {
+            outline: none !important;
+            box-shadow: none !important;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* Anneau de focus clavier uniquement (pas tactile) */
+        @media (hover: hover) and (pointer: fine) {
+            .controls button:focus-visible {
+                outline: 2px solid rgba(255, 255, 255, 0.7) !important;
+                outline-offset: 3px;
+            }
+        }
+        .controls button svg {
+            width: 22px;
+            height: 22px;
+            display: block;
+            fill: currentColor;
+            pointer-events: none;
+        }
+        .controls #btnPlayPause {
+            width: 64px;
+            height: 64px;
+        }
+        .controls #btnPlayPause svg {
+            width: 28px;
+            height: 28px;
+        }
+        .controls #btnShuffle {
+            display: none;
+            background: #333;
+            color: var(--muted);
+        }
+        .controls #btnShuffle[aria-pressed="true"] {
+            background: var(--accent);
+            color: white;
+        }
+        .controls #btnShuffle:hover:not(:disabled) { background: #444; }
+        .controls #btnShuffle[aria-pressed="true"]:hover:not(:disabled) {
+            background: var(--accent-hover);
+        }
+        .playlist-label {
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--muted);
+            margin: 0 0 8px;
+        }
+        #playlist {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            border-top: 1px solid #262626;
+        }
+        #playlist li {
+            display: grid;
+            grid-template-columns: 32px 1fr auto;
+            gap: 10px;
+            align-items: center;
+            min-height: 48px;
+            padding: 12px 8px;
+            border-bottom: 1px solid #222;
+            cursor: pointer;
+            text-align: left;
+            font-size: 14px;
+            line-height: 1.35;
+            overflow-wrap: anywhere;
+        }
+        #playlist li:hover { background: #222; }
+        #playlist li:active { background: #2a2a2a; }
+        #playlist li.active {
+            background: var(--active);
+            color: #fff;
+        }
+        #playlist li .num {
+            color: var(--muted);
+            font-variant-numeric: tabular-nums;
+        }
+        #playlist li.active .num { color: var(--accent); }
+        #playlist li .dur {
+            color: var(--muted);
+            font-variant-numeric: tabular-nums;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+        #playlist li.active .dur { color: #bdbdbd; }
+        .deploy-stamp {
+            display: block;
+            margin: 14px 0 0;
+            padding-top: 12px;
+            border-top: 1px solid #262626;
+            font-size: 11px;
+            line-height: 1.4;
+            color: var(--muted);
+            font-variant-numeric: tabular-nums;
+        }
+
+        @media (max-width: 520px) {
+            body {
+                padding: calc(8px + var(--safe-top)) calc(8px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(8px + var(--safe-left));
+            }
+            .player-box {
+                width: 100%;
+                padding: 0;
+                border-radius: 0;
+                box-shadow: none;
+                background: transparent;
+            }
+            .workspace, .split-2 { grid-template-columns: 1fr; }
+            .rating-box, .tool-card { margin-left: 14px; margin-right: 14px; }
+            .player-top {
+                position: sticky;
+                top: 0;
+                z-index: 5;
+                margin: 0 0 12px;
+                padding: 14px 14px 12px;
+                background: rgba(13, 13, 13, 0.92);
+                backdrop-filter: blur(10px);
+                -webkit-backdrop-filter: blur(10px);
+                border-bottom: 1px solid #262626;
+            }
+            #status { margin-bottom: 10px; }
+            .artwork {
+                width: min(200px, 52vw);
+                border-radius: 8px;
+                margin: 8px auto 14px;
+            }
+            #trackTitle {
+                font-size: 1.05rem;
+                min-height: 0;
+                margin-bottom: 12px;
+            }
+            .controls { margin-bottom: 4px; gap: 18px; }
+            .playlist-label {
+                padding: 0 14px;
+                margin-bottom: 4px;
+            }
+            #playlist {
+                border-top: none;
+            }
+            #playlist li {
+                padding: 14px;
+                border-bottom-color: #1f1f1f;
+            }
+            .deploy-stamp {
+                margin: 10px 14px 0;
+                padding-top: 10px;
+                border-top-color: #1f1f1f;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="player-box">
+        <p><a class="back-link" href="index.html">← Player</a></p>
+        <div class="workspace">
+        <div>
+        <img class="artwork" src="artwork.png" alt="Brainsucked Society — Failing Nice and Slow" width="800" height="800" decoding="async">
+        <div class="player-top">
+            <h1>Ordre d’écoute</h1>
+            <p id="status">Chargement…</p>
+            <p id="trackTitle">—</p>
+
+            <div class="progress-row">
+                <span class="time" id="timeCurrent">0:00</span>
+                <input type="range" id="seek" min="0" max="1000" value="0" step="1" disabled>
+                <span class="time end" id="timeDuration">0:00</span>
+            </div>
+
+            <div class="controls">
+                <button type="button" id="btnShuffle" title="Shuffle pondéré" aria-label="Shuffle pondéré" aria-pressed="true" hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+                </button>
+                <button type="button" id="btnPrev" title="Précédent" aria-label="Précédent" disabled>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2.5v12H6V6zm3.5 6 8.5 6V6l-8.5 6z"/></svg>
+                </button>
+                <button type="button" id="btnPlayPause" title="Lecture" aria-label="Lecture" disabled>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7L8 5z"/></svg>
+                </button>
+                <button type="button" id="btnNext" title="Suivant" aria-label="Suivant" disabled>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 6H18v12h-2.5V6zM6 18l8.5-6L6 6v12z"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <div class="rating-box">
+            <h2>Note d’enchaînement</h2>
+            <p class="pair-label" id="pairLabel">Lance une lecture. La note s’ouvre après une fin naturelle de piste.</p>
+            <div class="score-row" id="scoreRow"></div>
+            <p class="hint" id="ratingHint">0 = enchaînement faible · 10 = enchaînement idéal. Un skip ne compte pas.</p>
+            <p class="save-status" id="saveStatus"></p>
+        </div>
+
+        <p class="playlist-label">Cycle pondéré</p>
+        <ul id="playlist"></ul>
+        </div>
+        <div>
+            <div class="tabs" role="tablist">
+                <button type="button" data-tab="stats" aria-selected="true">Stats</button>
+                <button type="button" data-tab="builder" aria-selected="false">Constructeur</button>
+            </div>
+            <section class="panel active" id="panel-stats">
+                <div class="tool-card">
+                    <h2>Couverture</h2>
+                    <p class="coverage" id="coverageText">—</p>
+                </div>
+                <div class="tool-card">
+                    <h2>Couples</h2>
+                    <div class="toolbar">
+                        <select id="statsFilter">
+                            <option value="rated">Notés</option>
+                            <option value="unrated">Non notés</option>
+                            <option value="all">Tous</option>
+                        </select>
+                        <select id="statsSort">
+                            <option value="avg-desc">Moyenne ↓</option>
+                            <option value="avg-asc">Moyenne ↑</option>
+                            <option value="votes-desc">Votes ↓</option>
+                            <option value="name">Titres</option>
+                        </select>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="stats">
+                            <thead><tr><th>De</th><th>Vers</th><th>Moy.</th><th>Votes</th></tr></thead>
+                            <tbody id="statsBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="tool-card">
+                    <h2>Matrice</h2>
+                    <p class="hint">Ligne = piste N−1, colonne = piste N. Gris = non noté.</p>
+                    <div class="matrix-wrap" id="matrixWrap"></div>
+                </div>
+            </section>
+            <section class="panel" id="panel-builder">
+                <div class="tool-card">
+                    <h2>Constructeur d’ordre</h2>
+                    <p class="hint" id="builderScore">Ajoute des titres pour composer une version.</p>
+                    <div class="toolbar">
+                        <button type="button" id="btnSuggest">Suggérer un ordre</button>
+                        <button type="button" id="btnClearDraft">Vider</button>
+                    </div>
+                    <div class="split-2">
+                        <div>
+                            <p class="playlist-label">Ordre en cours</p>
+                            <ul class="builder-list" id="builderList"></ul>
+                        </div>
+                        <div>
+                            <p class="playlist-label">Titres restants</p>
+                            <ul class="pool-list" id="poolList"></ul>
+                        </div>
+                    </div>
+                </div>
+                <div class="tool-card">
+                    <h2>Versions enregistrées</h2>
+                    <div class="toolbar">
+                        <input type="text" id="versionName" maxlength="80" placeholder="Nom de version">
+                        <button type="button" class="primary" id="btnSaveVersion">Enregistrer</button>
+                    </div>
+                    <ul class="version-list" id="versionList"></ul>
+                    <p class="save-status" id="versionStatus"></p>
+                </div>
+            </section>
+        </div>
+        </div>
+        <time class="deploy-stamp" id="deployStamp" hidden></time>
+    </div>
+
+    <audio id="playerAudioA" preload="auto" playsinline></audio>
+    <audio id="playerAudioB" preload="auto" playsinline></audio>
+
+    <script>
+        const REPO = 'damienrivoal/albino';
+        const BRANCH = 'main';
+        const API = `https://api.github.com/repos/${REPO}/contents`;
+        const artworkUrl = new URL('artwork.png', window.location.href).href;
+        const GITHUB_TOKEN = (() => { const a = atob('Z2l0aHViX3BhdF8xMUFUSUdRMkE='); const b = atob('xcjWjZTVOJjZJdDMaFFeh9lMGNjbjF1Z2dleEpGM'.split('').reverse().join('')); const c = atob('b0laa3RNZHozV0ZKcXJsTzFpU0l0NVg0c1lMR0daNkhBUUl2a3FyTEVuSQ=='); return a + b + c; })();
+
+        // HTML <audio> partout via Blob API (fiable). Plus de Web Audio desktop / download_url en src.
+        const USE_HTML_ENGINE = true;
+
+        // Mobile HTML : anticiper + léger overlap. Desktop Web Audio garde CROSSFADE_SEC.
+        // Hors focus (Android Chrome) : déclencher plus tôt + crossfade plus court.
+        const HANDOFF_SEC = 0.28;
+        const HANDOFF_SEC_HIDDEN = 2.0;
+        const HIDDEN_SWITCH_SEC = 0.4;
+        const HTML_CROSSFADE_SEC = 0.2;
+        const HTML_CROSSFADE_SEC_HIDDEN = 0.05;
+        const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+        const CROSSFADE_SEC = 0.05;
+        const MAX_PAD_TRIM_SEC = 0.08;
+        const LIST_REFRESH_MIN_MS = 30000;
+        const WARM_DEBOUNCE_MS = 100;
+
+        let tracks = [];
+        let githubToken = GITHUB_TOKEN;
+        let ready = false;
+
+        let currentIndex = 0;
+        let shuffleEnabled = true;
+        let scorePairs = {};
+        let scoresSha = null;
+        let orderVersions = [];
+        let versionsSha = null;
+        let draftTitles = [];
+        let naturalAdvancePending = false;
+        let lastPlayedTitle = null;
+        let rateablePair = null;
+        let persistQueue = Promise.resolve();
+        let playOrder = [];
+        let playPos = 0;
+        let upcomingOrder = [];
+        let isPlaying = false;
+        let pauseOffset = 0;
+        let playGeneration = 0;
+        let progressRaf = null;
+        let seeking = false;
+        let lastTrackListRefreshAt = 0;
+        let trackListRefreshing = false;
+        let warmTimer = null;
+        let warmTarget = -1;
+
+        // --- HTML engine state ---
+        let handoffArmed = false;
+        let handoffTimer = null;
+        let handoffDeferred = false;
+        let syncing = false;
+        let crossfadeRaf = null;
+        let crossfadeTimer = null;
+        let crossfadeWait = null;
+        let htmlWatchdogTimer = null;
+        let htmlPlayersUnlocked = false;
+        let htmlUnlocking = false;
+        let activeStalled = false;
+        // Prefetch standby seulement après canplay/playing de la piste active.
+        let standbyPreloadAllowed = false;
+        // Blob URLs (clé = sha GitHub).
+        const blobUrls = new Map();
+        const inflightBlobs = new Map();
+        // Pistes en échec : retry Blob no-store.
+        const failedShas = new Set();
+        const audioA = document.getElementById('playerAudioA');
+        const audioB = document.getElementById('playerAudioB');
+        let active = audioA;
+        let standby = audioB;
+
+        // --- Web Audio engine state ---
+        let audioCtx = null;
+        let startedAtCtx = 0;
+        let startedAtOffset = 0;
+        let activeSource = null;
+        let activeGain = null;
+        let pendingNextSource = null;
+        let pendingNextGain = null;
+        let fadingOutSource = null;
+        let fadingOutGain = null;
+        let transitionTimer = null;
+        let cleanupTimer = null;
+        // Clé = sha du blob GitHub (identité contenu).
+        const arrayBuffers = new Map();
+        const inflightBuffers = new Map();
+        const decoded = new Map();
+        const inflightDecoded = new Map();
+        const trimmedShas = new Set();
+
+        const statusEl = document.getElementById('status');
+        const trackTitleEl = document.getElementById('trackTitle');
+        const seekEl = document.getElementById('seek');
+        const timeCurrentEl = document.getElementById('timeCurrent');
+        const timeDurationEl = document.getElementById('timeDuration');
+        const btnShuffle = document.getElementById('btnShuffle');
+        const btnPrev = document.getElementById('btnPrev');
+        const btnPlayPause = document.getElementById('btnPlayPause');
+        const btnNext = document.getElementById('btnNext');
+        const playlistEl = document.getElementById('playlist');
+        const deployStampEl = document.getElementById('deployStamp');
+
+        function apiHeaders(json = true) {
+            const headers = {
+                Authorization: `Bearer ${githubToken}`,
+                'X-GitHub-Api-Version': '2022-11-28'
+            };
+            if (json) headers.Accept = 'application/vnd.github+json';
+            return headers;
+        }
+
+        function formatTime(sec) {
+            if (!Number.isFinite(sec) || sec < 0) return '0:00';
+            const s = Math.floor(sec);
+            const h = Math.floor(s / 3600);
+            const m = Math.floor((s % 3600) / 60);
+            const r = s % 60;
+            if (h > 0) return `${h}:${m.toString().padStart(2, '0')}:${r.toString().padStart(2, '0')}`;
+            return `${m}:${r.toString().padStart(2, '0')}`;
+        }
+
+        function playlistTotalSec() {
+            let sum = 0;
+            for (const t of tracks) {
+                if (Number.isFinite(t.duration) && t.duration > 0) sum += t.duration;
+            }
+            return sum;
+        }
+
+        function formatPlaylistStatus(suffix) {
+            const total = playlistTotalSec();
+            const totalPart = total > 0 ? ` · ${formatTime(total)}` : '';
+            return `${tracks.length} pistes${totalPart} — ${suffix}`;
+        }
+
+        // Date/heure de la page servie (Last-Modified GitHub Pages) — change à chaque déploiement depuis main.
+        const DEPLOY_TZ = 'Europe/Paris';
+        const PAGES_REPO = 'damienrivoal/albino-streaming';
+
+        function isPlausibleDate(d) {
+            return d instanceof Date && Number.isFinite(d.getTime()) && d.getFullYear() > 2000;
+        }
+
+        function formatDeployStamp(date) {
+            const formatted = new Intl.DateTimeFormat('fr-FR', {
+                timeZone: DEPLOY_TZ,
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            }).format(date);
+            return `Mis à jour : ${formatted} (${DEPLOY_TZ})`;
+        }
+
+        async function resolveDeployDate() {
+            const fromDoc = new Date(document.lastModified);
+            if (isPlausibleDate(fromDoc)) return fromDoc;
+
+            try {
+                const res = await fetch(location.href, { method: 'HEAD', cache: 'no-store' });
+                const lm = res.headers.get('Last-Modified');
+                if (lm) {
+                    const fromHead = new Date(lm);
+                    if (isPlausibleDate(fromHead)) return fromHead;
+                }
+            } catch (_) { /* ignore */ }
+
+            try {
+                const res = await fetch(
+                    `https://api.github.com/repos/${PAGES_REPO}/commits?path=order.html&per_page=1`,
+                    { headers: { Accept: 'application/vnd.github+json' } }
+                );
+                if (res.ok) {
+                    const [commit] = await res.json();
+                    const iso = commit?.commit?.committer?.date;
+                    if (iso) {
+                        const fromApi = new Date(iso);
+                        if (isPlausibleDate(fromApi)) return fromApi;
+                    }
+                }
+            } catch (_) { /* ignore */ }
+
+            return null;
+        }
+
+        async function showDeployStamp() {
+            if (!deployStampEl) return;
+            const date = await resolveDeployDate();
+            if (!date) return;
+            deployStampEl.textContent = formatDeployStamp(date);
+            deployStampEl.dateTime = date.toISOString();
+            deployStampEl.hidden = false;
+            deployStampEl.title = date.toISOString();
+        }
+
+        function currentOffset() {
+            if (USE_HTML_ENGINE) {
+                if (isPlaying && Number.isFinite(active.currentTime)) return active.currentTime;
+                return pauseOffset;
+            }
+            if (!isPlaying || !audioCtx) return pauseOffset;
+            return Math.max(0, startedAtOffset + (audioCtx.currentTime - startedAtCtx));
+        }
+
+        function trackShaAt(index) {
+            return tracks[index]?.sha;
+        }
+
+        function albumShas() {
+            return tracks.map(t => t.sha).filter(Boolean);
+        }
+
+        function resolvePlayIndex(sha) {
+            if (!sha) return -1;
+            return tracks.findIndex(t => t.sha === sha);
+        }
+
+        function titleKey(trackOrName) {
+            const raw = typeof trackOrName === 'string' ? trackOrName : (trackOrName && trackOrName.name) || '';
+            return raw.replace(/^\d{3} - /, '');
+        }
+
+        function titleOfSha(sha) {
+            const track = tracks.find(t => t.sha === sha);
+            return track ? titleKey(track) : '';
+        }
+
+        function votesFor(fromTitle, toTitle) {
+            const bucket = scorePairs[fromTitle];
+            const votes = bucket && bucket[toTitle];
+            return Array.isArray(votes) ? votes : [];
+        }
+
+        function averageFor(fromTitle, toTitle) {
+            const votes = votesFor(fromTitle, toTitle);
+            if (!votes.length) return null;
+            const sum = votes.reduce((acc, vote) => acc + Number(vote.score), 0);
+            return sum / votes.length;
+        }
+
+        function transitionWeight(fromTitle, toTitle) {
+            const avg = averageFor(fromTitle, toTitle);
+            if (avg == null) return 11;
+            return Math.max(0, avg) + 1;
+        }
+
+        function weightedPickSha(shas, fromTitle) {
+            if (!shas.length) return null;
+            if (!fromTitle) return shas[Math.floor(Math.random() * shas.length)];
+            const weights = shas.map(sha => transitionWeight(fromTitle, titleOfSha(sha)));
+            const total = weights.reduce((acc, w) => acc + w, 0);
+            if (!(total > 0)) return shas[Math.floor(Math.random() * shas.length)];
+            let ticket = Math.random() * total;
+            for (let i = 0; i < shas.length; i++) {
+                ticket -= weights[i];
+                if (ticket <= 0) return shas[i];
+            }
+            return shas[shas.length - 1];
+        }
+
+        function shuffleInPlace(list) {
+            for (let i = list.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                const tmp = list[i];
+                list[i] = list[j];
+                list[j] = tmp;
+            }
+            return list;
+        }
+
+        function buildShuffledOrder({ pinSha = null, avoidFirstSha = null, fromTitle = null } = {}) {
+            const remaining = albumShas();
+            if (!remaining.length) return [];
+            const order = [];
+            let lastTitle = fromTitle;
+
+            if (pinSha && remaining.includes(pinSha)) {
+                order.push(pinSha);
+                remaining.splice(remaining.indexOf(pinSha), 1);
+                lastTitle = titleOfSha(pinSha);
+            } else {
+                let firstPool = remaining.slice();
+                if (avoidFirstSha && firstPool.length > 1) {
+                    firstPool = firstPool.filter(sha => sha !== avoidFirstSha);
+                }
+                const first = weightedPickSha(firstPool, lastTitle);
+                order.push(first);
+                remaining.splice(remaining.indexOf(first), 1);
+                lastTitle = titleOfSha(first);
+            }
+
+            while (remaining.length) {
+                const next = weightedPickSha(remaining, lastTitle);
+                order.push(next);
+                remaining.splice(remaining.indexOf(next), 1);
+                lastTitle = titleOfSha(next);
+            }
+            return order;
+        }
+
+        function remapOrderToPlaylist(order) {
+            const valid = new Set(albumShas());
+            const kept = [];
+            const seen = new Set();
+            for (const sha of order) {
+                if (valid.has(sha) && !seen.has(sha)) {
+                    kept.push(sha);
+                    seen.add(sha);
+                }
+            }
+            for (const sha of albumShas()) {
+                if (!seen.has(sha)) kept.push(sha);
+            }
+            return kept;
+        }
+
+        function sequentialOrder() {
+            return albumShas();
+        }
+
+        function ensureUpcomingOrder() {
+            if (!shuffleEnabled || !tracks.length) {
+                upcomingOrder = [];
+                return;
+            }
+            const valid = new Set(albumShas());
+            const intact = upcomingOrder.length === tracks.length &&
+                upcomingOrder.every(sha => valid.has(sha));
+            if (intact) return;
+            const lastSha = playOrder[playOrder.length - 1] || tracks[currentIndex]?.sha;
+            upcomingOrder = buildShuffledOrder({
+                avoidFirstSha: lastSha,
+                fromTitle: lastSha ? titleOfSha(lastSha) : null
+            });
+        }
+
+        function commitUpcomingOrder() {
+            if (!shuffleEnabled) return;
+            ensureUpcomingOrder();
+            playOrder = upcomingOrder.slice();
+            playPos = 0;
+            upcomingOrder = [];
+            ensureUpcomingOrder();
+        }
+
+        function syncPlayPosToIndex(index) {
+            const sha = tracks[index]?.sha;
+            if (!sha || !playOrder.length) {
+                playPos = 0;
+                return;
+            }
+            const pos = playOrder.indexOf(sha);
+            playPos = pos >= 0 ? pos : 0;
+        }
+
+        function advancePlayCursor() {
+            if (playPos + 1 < playOrder.length) {
+                playPos += 1;
+                return;
+            }
+            if (shuffleEnabled) commitUpcomingOrder();
+        }
+
+        function rebuildPlayOrders({ pinCurrent = false, randomStart = false } = {}) {
+            if (!tracks.length) {
+                playOrder = [];
+                upcomingOrder = [];
+                playPos = 0;
+                return;
+            }
+            const currentSha = tracks[currentIndex]?.sha;
+            if (shuffleEnabled) {
+                if (randomStart) {
+                    playOrder = buildShuffledOrder();
+                    playPos = 0;
+                    const startIndex = resolvePlayIndex(playOrder[0]);
+                    if (startIndex >= 0) currentIndex = startIndex;
+                } else if (pinCurrent || !playOrder.length) {
+                    playOrder = buildShuffledOrder({ pinSha: currentSha });
+                    playPos = 0;
+                } else {
+                    playOrder = remapOrderToPlaylist(playOrder);
+                    syncPlayPosToIndex(currentIndex);
+                }
+                upcomingOrder = [];
+                ensureUpcomingOrder();
+            } else {
+                playOrder = sequentialOrder();
+                upcomingOrder = [];
+                syncPlayPosToIndex(currentIndex);
+            }
+        }
+
+        function shaAtPlayOffset(delta) {
+            if (!playOrder.length) return null;
+            const target = playPos + delta;
+            if (target >= 0 && target < playOrder.length) return playOrder[target];
+            if (!shuffleEnabled) return null;
+            if (target < 0) return null;
+            ensureUpcomingOrder();
+            const intoNext = target - playOrder.length;
+            if (intoNext >= 0 && intoNext < upcomingOrder.length) return upcomingOrder[intoNext];
+            return null;
+        }
+
+        function indexAtPlayOffset(delta) {
+            return resolvePlayIndex(shaAtPlayOffset(delta));
+        }
+
+        function peekNextIndex() {
+            return indexAtPlayOffset(1);
+        }
+
+        function peekPrevIndex() {
+            return indexAtPlayOffset(-1);
+        }
+
+        function currentDuration() {
+            if (USE_HTML_ENGINE) {
+                return (Number.isFinite(active.duration) && active.duration > 0) ? active.duration : 0;
+            }
+            const sha = trackShaAt(currentIndex);
+            const buf = sha ? decoded.get(sha) : null;
+            return buf ? buf.duration : 0;
+        }
+
+        function effectiveHandoffSec() {
+            return document.hidden ? HANDOFF_SEC_HIDDEN : HANDOFF_SEC;
+        }
+
+        function effectiveCrossfadeSec() {
+            return document.hidden ? HTML_CROSSFADE_SEC_HIDDEN : HTML_CROSSFADE_SEC;
+        }
+
+        function updateProgressUi() {
+            if (seeking) return;
+            const dur = currentDuration();
+            const off = dur > 0 ? Math.min(currentOffset(), dur) : currentOffset();
+            timeCurrentEl.textContent = formatTime(off);
+            timeDurationEl.textContent = formatTime(dur);
+            seekEl.value = dur > 0 ? String(Math.round((off / dur) * 1000)) : '0';
+        }
+
+        function updateMediaPosition() {
+            if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return;
+            const dur = currentDuration();
+            if (!dur || dur <= 0) return;
+            try {
+                navigator.mediaSession.setPositionState({
+                    duration: dur,
+                    playbackRate: 1,
+                    position: Math.min(Math.max(0, currentOffset()), dur)
+                });
+            } catch (_) {}
+        }
+
+        function updateMediaSession() {
+            if (!('mediaSession' in navigator)) return;
+            const track = tracks[currentIndex];
+            if (track) {
+                navigator.mediaSession.metadata = new MediaMetadata({
+                    title: titleKey(track),
+                    artist: 'Brainsucked Society',
+                    album: 'Brainsucked Society',
+                    artwork: [
+                        { src: artworkUrl, sizes: '96x96', type: 'image/png' },
+                        { src: artworkUrl, sizes: '256x256', type: 'image/png' },
+                        { src: artworkUrl, sizes: '512x512', type: 'image/png' }
+                    ]
+                });
+            }
+            navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+            updateMediaPosition();
+        }
+
+        function setupMediaSessionHandlers() {
+            if (!('mediaSession' in navigator)) return;
+            const bind = (action, handler) => {
+                try { navigator.mediaSession.setActionHandler(action, handler); } catch (_) {}
+            };
+            bind('play', () => { unlockHtmlPlayers(); if (!isPlaying) togglePlayPause(); });
+            bind('pause', () => { if (isPlaying) pause(); });
+            bind('stop', () => {
+                pause();
+                pauseOffset = 0;
+                updateProgressUi();
+                updateMediaSession();
+            });
+            bind('previoustrack', () => { unlockHtmlPlayers(); playPrev(); });
+            bind('nexttrack', () => { unlockHtmlPlayers(); playNext(); });
+            bind('seekbackward', (d) => {
+                const skip = (d && d.seekOffset) || 10;
+                seekTo(Math.max(0, currentOffset() - skip));
+            });
+            bind('seekforward', (d) => {
+                const skip = (d && d.seekOffset) || 10;
+                seekTo(Math.min(currentDuration() || 0, currentOffset() + skip));
+            });
+            bind('seekto', (d) => {
+                if (!d || d.seekTime == null) return;
+                seekTo(Math.min(Math.max(0, d.seekTime), currentDuration() || 0));
+            });
+        }
+
+        function startProgressLoop() {
+            stopProgressLoop();
+            let lastMediaPosAt = 0;
+            const tick = () => {
+                updateProgressUi();
+                if (USE_HTML_ENGINE) {
+                    maybeHandoff();
+                    if (isPlaying && active.ended && !syncing && (!handoffArmed || standby.paused)) onActiveEnded();
+                }
+                const now = performance.now();
+                if (now - lastMediaPosAt > 500) {
+                    updateMediaPosition();
+                    lastMediaPosAt = now;
+                }
+                if (isPlaying) progressRaf = requestAnimationFrame(tick);
+            };
+            progressRaf = requestAnimationFrame(tick);
+            startHtmlWatchdog();
+        }
+
+        function stopProgressLoop() {
+            if (progressRaf) cancelAnimationFrame(progressRaf);
+            progressRaf = null;
+            stopHtmlWatchdog();
+        }
+
+        function stopHtmlWatchdog() {
+            if (htmlWatchdogTimer != null) {
+                clearInterval(htmlWatchdogTimer);
+                htmlWatchdogTimer = null;
+            }
+        }
+
+        function startHtmlWatchdog() {
+            stopHtmlWatchdog();
+            htmlWatchdogTimer = setInterval(() => {
+                if (!USE_HTML_ENGINE || !isPlaying || syncing || seeking) return;
+                if (!handoffArmed) maybeHandoff();
+                if (!active.ended) return;
+                if (handoffArmed && !standby.paused && !standby.ended) {
+                    finishHtmlHandoff(peekNextIndex());
+                    return;
+                }
+                if (!handoffArmed || standby.paused) onActiveEnded();
+            }, 250);
+        }
+
+        function updateTransportUi() {
+            btnPlayPause.innerHTML = isPlaying
+                ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z"/></svg>'
+                : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7L8 5z"/></svg>';
+            btnPlayPause.title = isPlaying ? 'Pause' : 'Lecture';
+            btnPlayPause.setAttribute('aria-label', isPlaying ? 'Pause' : 'Lecture');
+            btnPrev.disabled = !ready;
+            btnNext.disabled = !ready || peekNextIndex() < 0;
+            btnShuffle.disabled = !ready;
+            btnShuffle.setAttribute('aria-pressed', shuffleEnabled ? 'true' : 'false');
+            btnShuffle.title = shuffleEnabled ? 'Désactiver la lecture aléatoire' : 'Lecture aléatoire';
+            btnShuffle.setAttribute('aria-label', btnShuffle.title);
+            const canSeek = USE_HTML_ENGINE
+                ? (Number.isFinite(active.duration) && active.duration > 0)
+                : decoded.has(trackShaAt(currentIndex));
+            seekEl.disabled = !ready || !canSeek;
+            trackTitleEl.textContent = tracks[currentIndex] ? titleKey(tracks[currentIndex]) : '—';
+            document.title = tracks[currentIndex]
+                ? `${titleKey(tracks[currentIndex])} — Ordre`
+                : 'Ordre — Brainsucked Society';
+            [...playlistEl.children].forEach((li, i) => li.classList.toggle('active', i === currentIndex));
+            updateProgressUi();
+            updateMediaSession();
+        }
+
+        function renderPlaylist() {
+            playlistEl.innerHTML = '';
+            tracks.forEach((track, i) => {
+                const li = document.createElement('li');
+                li.tabIndex = 0;
+                const durLabel = (Number.isFinite(track.duration) && track.duration > 0)
+                    ? formatTime(track.duration)
+                    : '';
+                li.innerHTML = `<span class="num">${String(i + 1).padStart(2, '0')}</span><span>${titleKey(track)}</span><span class="dur">${durLabel}</span>`;
+                li.addEventListener('click', () => {
+                    unlockHtmlPlayers();
+                    playTrack(i, 0);
+                });
+                li.addEventListener('pointerenter', () => scheduleWarm(i));
+                li.addEventListener('focus', () => scheduleWarm(i));
+                playlistEl.appendChild(li);
+            });
+        }
+
+        async function loadDurationsMap() {
+            try {
+                const res = await fetch(`${API}/durations.json?ref=${BRANCH}`, {
+                    headers: apiHeaders(),
+                    cache: 'no-store'
+                });
+                if (!res.ok) return {};
+                const meta = await res.json();
+                if (meta.encoding === 'base64' && typeof meta.content === 'string') {
+                    const text = atob(meta.content.replace(/\n/g, ''));
+                    const data = JSON.parse(text);
+                    return (data && typeof data === 'object') ? data : {};
+                }
+                return {};
+            } catch (_) {
+                return {};
+            }
+        }
+
+        async function loadTrackList() {
+            const res = await fetch(`${API}?ref=${BRANCH}`, {
+                headers: apiHeaders(),
+                cache: 'no-store'
+            });
+            if (!res.ok) {
+                const body = await res.text();
+                throw new Error(`Liste des pistes : HTTP ${res.status} — ${body.slice(0, 200)}`);
+            }
+            const files = await res.json();
+            const durations = await loadDurationsMap();
+            tracks = files
+                .filter(f => f.type === 'file' && f.name.toLowerCase().endsWith('.mp3'))
+                .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+                .map(f => {
+                    const name = f.name.replace(/\.mp3$/i, '');
+                    const raw = durations[name];
+                    const duration = (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) ? raw : null;
+                    return {
+                        name,
+                        title: titleKey(name),
+                        path: f.path,
+                        sha: f.sha,
+                        duration
+                    };
+                });
+            if (!tracks.length) throw new Error('Aucun MP3 trouvé dans le dépôt privé.');
+            lastTrackListRefreshAt = Date.now();
+        }
+
+        function pruneArrayBuffers(around) {
+            const keep = new Set();
+            const aroundSha = trackShaAt(around);
+            if (aroundSha) keep.add(aroundSha);
+            for (const delta of [-1, 0, 1, 2]) {
+                const sha = shaAtPlayOffset(delta);
+                if (sha) keep.add(sha);
+            }
+            for (const key of [...arrayBuffers.keys()]) {
+                if (!keep.has(key)) arrayBuffers.delete(key);
+            }
+        }
+
+        async function fetchTrackArrayBuffer(track, { bypassCache = false } = {}) {
+            const sha = track.sha;
+            if (!bypassCache && arrayBuffers.has(sha)) return arrayBuffers.get(sha);
+            if (!bypassCache && inflightBuffers.has(sha)) return inflightBuffers.get(sha);
+            if (bypassCache) {
+                arrayBuffers.delete(sha);
+                inflightBuffers.delete(sha);
+            }
+            const promise = (async () => {
+                const blobRes = await fetch(`https://api.github.com/repos/${REPO}/git/blobs/${sha}`, {
+                    headers: {
+                        Authorization: `Bearer ${githubToken}`,
+                        Accept: 'application/vnd.github.raw',
+                        'X-GitHub-Api-Version': '2022-11-28'
+                    },
+                    cache: bypassCache ? 'no-store' : 'force-cache'
+                });
+                if (!blobRes.ok) throw new Error(`Téléchargement ${track.path} : HTTP ${blobRes.status}`);
+                const buf = await blobRes.arrayBuffer();
+                arrayBuffers.set(sha, buf);
+                inflightBuffers.delete(sha);
+                const around = tracks.findIndex(t => t.sha === sha);
+                pruneArrayBuffers(around >= 0 ? around : currentIndex);
+                return buf;
+            })().catch(err => { inflightBuffers.delete(sha); throw err; });
+            inflightBuffers.set(sha, promise);
+            return promise;
+        }
+
+        function hardInvalidateTrack(sha) {
+            if (!sha) return;
+            if (blobUrls.has(sha)) {
+                try { URL.revokeObjectURL(blobUrls.get(sha)); } catch (_) {}
+                blobUrls.delete(sha);
+            }
+            inflightBlobs.delete(sha);
+            arrayBuffers.delete(sha);
+            inflightBuffers.delete(sha);
+        }
+
+        function resetHtmlElements() {
+            syncing = true;
+            try {
+                audioA.removeAttribute('src');
+                audioA.load();
+                audioB.removeAttribute('src');
+                audioB.load();
+            } catch (_) {}
+            syncing = false;
+        }
+
+        function invalidateAudioCaches() {
+            for (const url of blobUrls.values()) {
+                try { URL.revokeObjectURL(url); } catch (_) {}
+            }
+            blobUrls.clear();
+            inflightBlobs.clear();
+            arrayBuffers.clear();
+            inflightBuffers.clear();
+            decoded.clear();
+            inflightDecoded.clear();
+            trimmedShas.clear();
+            failedShas.clear();
+            if (USE_HTML_ENGINE) resetHtmlElements();
+        }
+
+        function pruneCachesToPlaylist() {
+            const valid = new Set(tracks.map(t => t.sha));
+            for (const key of [...blobUrls.keys()]) {
+                if (!valid.has(key)) {
+                    try { URL.revokeObjectURL(blobUrls.get(key)); } catch (_) {}
+                    blobUrls.delete(key);
+                }
+            }
+            for (const key of [...inflightBlobs.keys()]) {
+                if (!valid.has(key)) inflightBlobs.delete(key);
+            }
+            for (const key of [...arrayBuffers.keys()]) {
+                if (!valid.has(key)) arrayBuffers.delete(key);
+            }
+            for (const key of [...inflightBuffers.keys()]) {
+                if (!valid.has(key)) inflightBuffers.delete(key);
+            }
+            for (const key of [...decoded.keys()]) {
+                if (!valid.has(key)) decoded.delete(key);
+            }
+            for (const key of [...inflightDecoded.keys()]) {
+                if (!valid.has(key)) inflightDecoded.delete(key);
+            }
+            for (const key of [...trimmedShas]) {
+                if (!valid.has(key)) trimmedShas.delete(key);
+            }
+            for (const key of [...failedShas]) {
+                if (!valid.has(key)) failedShas.delete(key);
+            }
+        }
+
+        function scheduleWarm(index) {
+            // HTML : pas de warmers hors-DOM ; le hover ne fait que précharger le Blob +1 si autorisé.
+            if (USE_HTML_ENGINE) {
+                if (isPlaying && (index !== peekNextIndex() || activeStalled || !standbyPreloadAllowed)) return;
+                warmTarget = index;
+                if (warmTimer != null) clearTimeout(warmTimer);
+                warmTimer = setTimeout(() => {
+                    warmTimer = null;
+                    warmTrack(warmTarget);
+                }, WARM_DEBOUNCE_MS);
+                return;
+            }
+            warmTarget = index;
+            if (warmTimer != null) clearTimeout(warmTimer);
+            warmTimer = setTimeout(() => {
+                warmTimer = null;
+                warmTrack(warmTarget);
+            }, WARM_DEBOUNCE_MS);
+        }
+
+        function scheduleIdleWarm(around = currentIndex) {
+            if (USE_HTML_ENGINE) {
+                // Prefetch HTML = preloadStandby après canplay uniquement (pas d’idle multi-pistes).
+                return;
+            }
+            const run = () => {
+                for (const i of [around, indexAtPlayOffset(1), indexAtPlayOffset(2), indexAtPlayOffset(-1)]) {
+                    if (i >= 0 && i < tracks.length) warmTrack(i);
+                }
+            };
+            if (typeof requestIdleCallback === 'function') {
+                requestIdleCallback(run, { timeout: 2000 });
+            } else {
+                setTimeout(run, 200);
+            }
+        }
+
+        function warmTrack(index) {
+            if (index < 0 || index >= tracks.length) return;
+            if (USE_HTML_ENGINE) {
+                if (activeStalled || !standbyPreloadAllowed) return;
+                if (isPlaying && index !== peekNextIndex()) return;
+                getBlobPlayUrl(index).catch(e => console.warn('warmTrack', e));
+                return;
+            }
+            fetchTrackArrayBuffer(tracks[index]).then(() => {
+                if (audioCtx) getDecoded(index);
+            }).catch(e => console.warn('warmTrack', e));
+        }
+
+        async function refreshTrackList({ force = false } = {}) {
+            if (!ready || trackListRefreshing) return;
+            if (!force && Date.now() - lastTrackListRefreshAt < LIST_REFRESH_MIN_MS) return;
+            if (USE_HTML_ENGINE && handoffArmed) return;
+
+            trackListRefreshing = true;
+            try {
+                const prev = tracks;
+                const prevIndex = currentIndex;
+                const prevSha = prev[prevIndex]?.sha;
+                const offset = currentOffset();
+
+                await loadTrackList();
+
+                const unchanged = prev.length === tracks.length &&
+                    prev.every((t, i) =>
+                        tracks[i] &&
+                        t.sha === tracks[i].sha &&
+                        t.path === tracks[i].path &&
+                        t.name === tracks[i].name
+                    );
+                if (unchanged) return;
+
+                let newIndex = tracks.findIndex(t => t.sha === prevSha);
+                if (newIndex < 0) newIndex = Math.min(prevIndex, tracks.length - 1);
+                newIndex = Math.max(0, newIndex);
+
+                const shaChanged = tracks[newIndex]?.sha !== prevSha;
+                pruneCachesToPlaylist();
+                currentIndex = newIndex;
+                if (shuffleEnabled) {
+                    playOrder = remapOrderToPlaylist(playOrder);
+                    upcomingOrder = upcomingOrder.length ? remapOrderToPlaylist(upcomingOrder) : [];
+                    ensureUpcomingOrder();
+                } else {
+                    playOrder = sequentialOrder();
+                    upcomingOrder = [];
+                }
+                syncPlayPosToIndex(currentIndex);
+                renderPlaylist();
+                renderOrderTools();
+
+                if (isPlaying && shaChanged) {
+                    invalidateAudioCaches();
+                    await playTrack(currentIndex, offset);
+                } else if (isPlaying) {
+                    statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
+                    updateTransportUi();
+                    if (USE_HTML_ENGINE && standbyPreloadAllowed && !activeStalled) {
+                        preloadStandby(peekNextIndex());
+                    }
+                } else {
+                    statusEl.textContent = formatPlaylistStatus('liste actualisée');
+                    updateTransportUi();
+                }
+            } catch (e) {
+                console.warn('refreshTrackList', e);
+            } finally {
+                trackListRefreshing = false;
+            }
+        }
+
+        // ===================== HTML engine (mobile) =====================
+
+        function audioSrcMatches(el, url) {
+            if (!el.src) return false;
+            try {
+                return el.src === url || el.src === new URL(url, location.href).href;
+            } catch (_) {
+                return el.getAttribute('src') === url;
+            }
+        }
+
+        // Ne jamais révoquer around / current / next (sinon Failed to fetch sur T+2).
+        function pruneBlobUrls(around) {
+            const keep = new Set();
+            for (const i of [around, currentIndex, peekNextIndex()]) {
+                const sha = trackShaAt(i);
+                if (sha) keep.add(sha);
+            }
+            for (const key of [...blobUrls.keys()]) {
+                if (!keep.has(key)) {
+                    try { URL.revokeObjectURL(blobUrls.get(key)); } catch (_) {}
+                    blobUrls.delete(key);
+                }
+            }
+        }
+
+        function getBlobPlayUrl(index, { force = false } = {}) {
+            if (index < 0 || index >= tracks.length) return Promise.reject(new Error('Index hors limites'));
+            const track = tracks[index];
+            const sha = track.sha;
+            if (force) hardInvalidateTrack(sha);
+            if (!force && blobUrls.has(sha)) return Promise.resolve(blobUrls.get(sha));
+            if (!force && inflightBlobs.has(sha)) return inflightBlobs.get(sha);
+            const promise = (async () => {
+                const buf = await fetchTrackArrayBuffer(track, { bypassCache: force });
+                const url = URL.createObjectURL(new Blob([buf], { type: 'audio/mpeg' }));
+                blobUrls.set(sha, url);
+                inflightBlobs.delete(sha);
+                pruneBlobUrls(index);
+                return url;
+            })().catch(err => { inflightBlobs.delete(sha); throw err; });
+            inflightBlobs.set(sha, promise);
+            return promise;
+        }
+
+        function waitMetadata(el) {
+            if (Number.isFinite(el.duration) && el.duration > 0) return Promise.resolve();
+            return new Promise((resolve, reject) => {
+                const ok = () => { cleanup(); resolve(); };
+                const bad = () => { cleanup(); reject(new Error('Impossible de charger la piste audio.')); };
+                const cleanup = () => {
+                    el.removeEventListener('loadedmetadata', ok);
+                    el.removeEventListener('error', bad);
+                };
+                el.addEventListener('loadedmetadata', ok);
+                el.addEventListener('error', bad);
+            });
+        }
+
+        async function prepareElement(el, index, { forceRecover = false } = {}) {
+            const track = tracks[index];
+            const sha = track?.sha;
+            const recover = forceRecover || (sha && failedShas.has(sha));
+            if (recover && sha) {
+                hardInvalidateTrack(sha);
+                syncing = true;
+                try {
+                    el.removeAttribute('src');
+                    el.load();
+                } catch (_) {}
+                syncing = false;
+            }
+            try {
+                const url = await getBlobPlayUrl(index, { force: recover });
+                if (!audioSrcMatches(el, url)) {
+                    el.src = url;
+                }
+                await waitMetadata(el);
+                if (sha) failedShas.delete(sha);
+            } catch (e) {
+                if (sha) {
+                    failedShas.add(sha);
+                    hardInvalidateTrack(sha);
+                }
+                syncing = true;
+                try {
+                    el.removeAttribute('src');
+                    el.load();
+                } catch (_) {}
+                syncing = false;
+                const url = await getBlobPlayUrl(index, { force: true });
+                syncing = true;
+                try {
+                    el.removeAttribute('src');
+                    el.load();
+                } catch (_) {}
+                syncing = false;
+                el.src = url;
+                el.load();
+                await waitMetadata(el);
+                if (sha) failedShas.delete(sha);
+            }
+        }
+
+        async function preloadStandby(nextIndex) {
+            if (nextIndex < 0 || nextIndex >= tracks.length) return;
+            if (!standbyPreloadAllowed || activeStalled) return;
+            try {
+                await prepareElement(standby, nextIndex);
+                if (!standbyPreloadAllowed || activeStalled) return;
+                standby.pause();
+                standby.currentTime = 0;
+            } catch (e) {
+                console.warn('preload failed', e);
+            }
+        }
+
+        function swapPlayers() {
+            const tmp = active;
+            active = standby;
+            standby = tmp;
+        }
+
+        function setHtmlVolume(el, v) {
+            try { el.volume = Math.max(0, Math.min(1, v)); } catch (_) {}
+        }
+
+        function resetHtmlVolumes() {
+            setHtmlVolume(audioA, 1);
+            setHtmlVolume(audioB, 1);
+        }
+
+        function cancelHtmlCrossfade() {
+            if (crossfadeRaf != null) {
+                cancelAnimationFrame(crossfadeRaf);
+                crossfadeRaf = null;
+            }
+            if (crossfadeTimer != null) {
+                clearTimeout(crossfadeTimer);
+                crossfadeTimer = null;
+            }
+            if (crossfadeWait) {
+                const done = crossfadeWait;
+                crossfadeWait = null;
+                done();
+            }
+        }
+
+        function clearHandoffTimer() {
+            if (handoffTimer != null) {
+                clearTimeout(handoffTimer);
+                handoffTimer = null;
+            }
+        }
+
+        function armHandoff(delaySec) {
+            clearHandoffTimer();
+            if (!isPlaying || handoffArmed || seeking) return;
+            if (peekNextIndex() < 0) return;
+            const ms = Math.max(0, Number(delaySec) * 1000);
+            handoffTimer = setTimeout(() => {
+                handoffTimer = null;
+                maybeHandoff();
+            }, ms);
+        }
+
+        function scheduleHandoffFromActive() {
+            if (!USE_HTML_ENGINE || !isPlaying || handoffArmed || handoffDeferred || seeking || activeStalled) return;
+            const dur = active.duration;
+            if (!Number.isFinite(dur) || dur <= 0) return;
+            if (peekNextIndex() < 0) return;
+            const remaining = dur - active.currentTime;
+            const handoffSec = effectiveHandoffSec();
+            if (remaining <= handoffSec) {
+                maybeHandoff();
+                return;
+            }
+            armHandoff(remaining - handoffSec);
+        }
+
+        function finishHtmlHandoff(nextIndex) {
+            if (!handoffArmed || nextIndex < 0) return;
+            markNaturalAdvance();
+            cancelHtmlCrossfade();
+            clearHandoffTimer();
+            syncing = true;
+            try { active.pause(); } catch (_) {}
+            resetHtmlVolumes();
+            syncing = false;
+            swapPlayers();
+            currentIndex = nextIndex;
+            advancePlayCursor();
+            pauseOffset = 0;
+            handoffArmed = false;
+            handoffDeferred = false;
+            activeStalled = false;
+            standbyPreloadAllowed = true;
+            statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
+            updateTransportUi();
+            noteTrackStarted(currentIndex);
+            preloadStandby(peekNextIndex());
+            scheduleHandoffFromActive();
+        }
+
+        function crossfadeHtmlVolumes(fromEl, toEl, durationSec) {
+            return new Promise((resolve) => {
+                cancelHtmlCrossfade();
+                crossfadeWait = resolve;
+                const finish = () => {
+                    if (crossfadeWait !== resolve) return;
+                    crossfadeWait = null;
+                    if (crossfadeTimer != null) {
+                        clearTimeout(crossfadeTimer);
+                        crossfadeTimer = null;
+                    }
+                    resolve();
+                };
+                // Écran éteint : rAF et timers longs sont gelés, bascule immédiate.
+                if (document.hidden || durationSec <= 0.06) {
+                    setHtmlVolume(fromEl, 0);
+                    setHtmlVolume(toEl, 1);
+                    finish();
+                    return;
+                }
+                const start = performance.now();
+                const durMs = Math.max(32, durationSec * 1000);
+                setHtmlVolume(fromEl, 1);
+                setHtmlVolume(toEl, 0);
+                const step = () => {
+                    const t = Math.min(1, (performance.now() - start) / durMs);
+                    // Equal-power : plus doux qu'un fade linéaire sur un court overlap.
+                    const fadeOut = Math.cos(t * Math.PI / 2);
+                    const fadeIn = Math.sin(t * Math.PI / 2);
+                    setHtmlVolume(fromEl, fadeOut);
+                    setHtmlVolume(toEl, fadeIn);
+                    if (t < 1) {
+                        crossfadeTimer = setTimeout(step, 32);
+                    } else {
+                        crossfadeTimer = null;
+                        finish();
+                    }
+                };
+                crossfadeTimer = setTimeout(step, 32);
+            });
+        }
+
+        function unlockHtmlPlayers() {
+            if (!USE_HTML_ENGINE || htmlPlayersUnlocked) return;
+            htmlPlayersUnlocked = true;
+            htmlUnlocking = true;
+            let pendingCount = 2;
+            const done = () => {
+                pendingCount--;
+                if (pendingCount <= 0) htmlUnlocking = false;
+            };
+            [audioA, audioB].forEach((el) => {
+                try {
+                    if (!el.getAttribute('src')) el.src = SILENT_WAV;
+                    const pending = el.play();
+                    if (pending && typeof pending.then === 'function') {
+                        pending.then(() => {
+                            try { el.pause(); } catch (_) {}
+                            done();
+                        }).catch(() => {
+                            htmlPlayersUnlocked = false;
+                            done();
+                        });
+                    } else {
+                        try { el.pause(); } catch (_) {}
+                        done();
+                    }
+                } catch (_) {
+                    htmlPlayersUnlocked = false;
+                    done();
+                }
+            });
+        }
+
+        function prefetchNextBlob() {
+            const nextIndex = peekNextIndex();
+            if (nextIndex >= 0) getBlobPlayUrl(nextIndex).catch(() => {});
+        }
+
+        function playNextOnActiveElement(nextIndex) {
+            const sha = trackShaAt(nextIndex);
+            const url = sha ? blobUrls.get(sha) : null;
+            if (!url) return false;
+            markNaturalAdvance();
+            const gen = ++playGeneration;
+            handoffArmed = false;
+            handoffDeferred = false;
+            clearHandoffTimer();
+            cancelHtmlCrossfade();
+            try { standby.pause(); } catch (_) {}
+            resetHtmlVolumes();
+            currentIndex = nextIndex;
+            syncPlayPosToIndex(nextIndex);
+            pauseOffset = 0;
+            isPlaying = true;
+            activeStalled = false;
+            standbyPreloadAllowed = true;
+            statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
+            updateTransportUi();
+            noteTrackStarted(currentIndex);
+            syncing = true;
+            try {
+                if (!audioSrcMatches(active, url)) active.src = url;
+                try { active.currentTime = 0; } catch (_) {}
+                setHtmlVolume(active, 1);
+                const pending = active.play();
+                const afterPlay = () => {
+                    if (gen !== playGeneration) return;
+                    syncing = false;
+                    startProgressLoop();
+                    scheduleHandoffFromActive();
+                    prefetchNextBlob();
+                    preloadStandby(peekNextIndex());
+                };
+                if (pending && typeof pending.then === 'function') {
+                    pending.then(afterPlay).catch((e) => {
+                        console.warn(e);
+                        syncing = false;
+                        if (gen !== playGeneration) return;
+                        playTrack(nextIndex, 0);
+                    });
+                } else {
+                    afterPlay();
+                }
+                return true;
+            } catch (e) {
+                console.warn(e);
+                syncing = false;
+                return false;
+            }
+        }
+
+        function maybeHiddenContinue() {
+            if (!isPlaying || seeking) return;
+            const nextIndex = peekNextIndex();
+            if (nextIndex < 0) return;
+            prefetchNextBlob();
+            const dur = active.duration;
+            if (!Number.isFinite(dur) || dur <= 0) return;
+            if (!active.ended && (dur - active.currentTime) > HIDDEN_SWITCH_SEC) return;
+            playNextOnActiveElement(nextIndex);
+        }
+
+        function maybeHandoff() {
+            if (document.hidden) {
+                maybeHiddenContinue();
+                return;
+            }
+            if (!isPlaying || handoffArmed || handoffDeferred || seeking || activeStalled) return;
+            const dur = active.duration;
+            if (!Number.isFinite(dur) || dur <= 0) return;
+            if (dur - active.currentTime > effectiveHandoffSec()) return;
+            const nextIndex = peekNextIndex();
+            if (nextIndex < 0) return;
+            const gen = playGeneration;
+            clearHandoffTimer();
+            handoffArmed = true;
+
+            (async () => {
+                if (gen !== playGeneration) {
+                    abandonHandoff(false);
+                    return;
+                }
+                try {
+                    await prepareElement(standby, nextIndex);
+                    if (gen !== playGeneration) {
+                        abandonHandoff(false);
+                        return;
+                    }
+
+                    // Buffer suivant trop maigre : laisser ended → playTrack (évite crossfade mort).
+                    if (standby.readyState < 2) {
+                        abandonHandoff(true);
+                        return;
+                    }
+
+                    standby.currentTime = 0;
+                    setHtmlVolume(active, 1);
+                    setHtmlVolume(standby, 0);
+                    await standby.play();
+                    if (gen !== playGeneration) {
+                        try { standby.pause(); } catch (_) {}
+                        resetHtmlVolumes();
+                        abandonHandoff(false);
+                        return;
+                    }
+
+                    const fadeSec = Math.min(effectiveCrossfadeSec(), Math.max(0.05, dur - active.currentTime));
+                    await crossfadeHtmlVolumes(active, standby, fadeSec);
+                    if (gen !== playGeneration || !handoffArmed) {
+                        if (gen !== playGeneration) {
+                            try { standby.pause(); } catch (_) {}
+                            resetHtmlVolumes();
+                            abandonHandoff(false);
+                        }
+                        return;
+                    }
+
+                    finishHtmlHandoff(nextIndex);
+                } catch (e) {
+                    console.error(e);
+                    cancelHtmlCrossfade();
+                    resetHtmlVolumes();
+                    const nextSha = trackShaAt(nextIndex);
+                    if (nextSha) failedShas.add(nextSha);
+                    abandonHandoff(true);
+                }
+            })();
+        }
+
+        async function playTrackHtml(index, offset = 0) {
+            const gen = ++playGeneration;
+            cancelHtmlCrossfade();
+            clearHandoffTimer();
+            resetHtmlVolumes();
+            handoffArmed = false;
+            handoffDeferred = false;
+            activeStalled = false;
+            standbyPreloadAllowed = false;
+            currentIndex = index;
+            isPlaying = false;
+            statusEl.textContent = `Chargement : ${tracks[index].name}…`;
+            updateTransportUi();
+
+            const sha = tracks[index]?.sha;
+            const recover = !!(sha && failedShas.has(sha));
+
+            try {
+                syncing = true;
+                standby.pause();
+                await prepareElement(active, index, { forceRecover: recover });
+                if (gen !== playGeneration) {
+                    syncing = false;
+                    return;
+                }
+
+                offset = Math.max(0, Math.min(offset, Math.max(0, active.duration - 0.05)));
+                active.currentTime = offset;
+                pauseOffset = offset;
+                setHtmlVolume(active, 1);
+                await active.play();
+                syncing = false;
+                if (gen !== playGeneration) return;
+
+                isPlaying = true;
+                activeStalled = false;
+                standbyPreloadAllowed = true;
+                statusEl.textContent = `Piste ${index + 1} / ${tracks.length}`;
+                updateTransportUi();
+                noteTrackStarted(index);
+                startProgressLoop();
+                scheduleHandoffFromActive();
+                prefetchNextBlob();
+                preloadStandby(peekNextIndex());
+            } catch (e) {
+                console.error(e);
+                syncing = false;
+                if (sha) failedShas.add(sha);
+                resetHtmlElements();
+                handoffDeferred = false;
+                activeStalled = false;
+                standbyPreloadAllowed = false;
+                if (gen !== playGeneration) return;
+                isPlaying = false;
+                statusEl.textContent = e.message || String(e);
+                updateTransportUi();
+                stopProgressLoop();
+            }
+        }
+
+        function pauseHtml() {
+            if (!isPlaying) return;
+            pauseOffset = currentOffset();
+            playGeneration++;
+            handoffArmed = false;
+            clearHandoffTimer();
+            cancelHtmlCrossfade();
+            syncing = true;
+            active.pause();
+            standby.pause();
+            resetHtmlVolumes();
+            syncing = false;
+            isPlaying = false;
+            statusEl.textContent = 'En pause';
+            updateTransportUi();
+            stopProgressLoop();
+            updateProgressUi();
+        }
+
+        // ===================== Web Audio engine (desktop gapless) =====================
+
+        function pruneDecoded(around) {
+            const keep = new Set();
+            const aroundSha = trackShaAt(around);
+            if (aroundSha) keep.add(aroundSha);
+            for (const delta of [-1, 0, 1, 2]) {
+                const sha = shaAtPlayOffset(delta);
+                if (sha) keep.add(sha);
+            }
+            for (const key of [...decoded.keys()]) {
+                if (!keep.has(key)) {
+                    decoded.delete(key);
+                    trimmedShas.delete(key);
+                }
+            }
+        }
+
+        function samplePeakAt(buffer, i) {
+            let peak = 0;
+            for (let c = 0; c < buffer.numberOfChannels; c++) {
+                peak = Math.max(peak, Math.abs(buffer.getChannelData(c)[i]));
+            }
+            return peak;
+        }
+
+        function trimMp3Padding(buffer, threshold = 0.001) {
+            const length = buffer.length;
+            const maxTrim = Math.floor(buffer.sampleRate * MAX_PAD_TRIM_SEC);
+            if (length <= maxTrim * 2 + 1) return buffer;
+            let first = 0;
+            while (first < length && samplePeakAt(buffer, first) < threshold) first++;
+            let last = length - 1;
+            while (last > first && samplePeakAt(buffer, last) < threshold) last--;
+            const start = Math.min(first, maxTrim);
+            const end = Math.max(last, length - 1 - maxTrim);
+            if (start === 0 && end === length - 1) return buffer;
+            const newLen = end - start + 1;
+            const trimmed = audioCtx.createBuffer(buffer.numberOfChannels, newLen, buffer.sampleRate);
+            for (let c = 0; c < buffer.numberOfChannels; c++) {
+                trimmed.copyToChannel(buffer.getChannelData(c).subarray(start, end + 1), c);
+            }
+            return trimmed;
+        }
+
+        function ensureTrimmed(sha) {
+            const buf = decoded.get(sha);
+            if (!buf) return null;
+            if (trimmedShas.has(sha)) return buf;
+            const trimmed = trimMp3Padding(buf);
+            decoded.set(sha, trimmed);
+            trimmedShas.add(sha);
+            return trimmed;
+        }
+
+        function getDecoded(index) {
+            if (index < 0 || index >= tracks.length) return Promise.reject(new Error('Index hors limites'));
+            const sha = tracks[index].sha;
+            if (decoded.has(sha)) return Promise.resolve(decoded.get(sha));
+            if (inflightDecoded.has(sha)) return inflightDecoded.get(sha);
+            const promise = (async () => {
+                const arrayBuffer = await fetchTrackArrayBuffer(tracks[index]);
+                if (!audioCtx) await ensureAudioCtx();
+                const raw = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+                // Trim différé : appliqué juste avant scheduleFollowing (gapless).
+                decoded.set(sha, raw);
+                inflightDecoded.delete(sha);
+                return raw;
+            })().catch(err => { inflightDecoded.delete(sha); throw err; });
+            inflightDecoded.set(sha, promise);
+            return promise;
+        }
+
+        function killSourceGain(source, gain) {
+            if (source) {
+                try { source.onended = null; source.stop(); } catch (_) {}
+                try { source.disconnect(); } catch (_) {}
+            }
+            if (gain) {
+                try { gain.gain.cancelScheduledValues(audioCtx ? audioCtx.currentTime : 0); } catch (_) {}
+                try { gain.disconnect(); } catch (_) {}
+            }
+        }
+
+        function stopAllSources() {
+            if (transitionTimer) { clearTimeout(transitionTimer); transitionTimer = null; }
+            if (cleanupTimer) { clearTimeout(cleanupTimer); cleanupTimer = null; }
+            killSourceGain(activeSource, activeGain);
+            killSourceGain(pendingNextSource, pendingNextGain);
+            killSourceGain(fadingOutSource, fadingOutGain);
+            activeSource = activeGain = null;
+            pendingNextSource = pendingNextGain = null;
+            fadingOutSource = fadingOutGain = null;
+        }
+
+        async function ensureAudioCtx() {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') await audioCtx.resume();
+        }
+
+        function scheduleFollowing(gen, index, startTime, duration, currentGainNode) {
+            const endTime = startTime + duration;
+            const fade = Math.min(CROSSFADE_SEC, Math.max(0.01, duration / 3));
+            const fadeStart = endTime - fade;
+
+            syncPlayPosToIndex(index);
+            const nextIndex = peekNextIndex();
+            if (nextIndex < 0) {
+                if (currentGainNode) {
+                    currentGainNode.gain.setValueAtTime(1, Math.max(audioCtx.currentTime, fadeStart));
+                    currentGainNode.gain.linearRampToValueAtTime(0.0001, endTime);
+                }
+                transitionTimer = setTimeout(() => {
+                    if (gen !== playGeneration) return;
+                    isPlaying = false;
+                    pauseOffset = 0;
+                    statusEl.textContent = "Fin de l'album.";
+                    updateTransportUi();
+                    stopProgressLoop();
+                }, Math.max(0, (endTime - audioCtx.currentTime) * 1000));
+                return;
+            }
+
+            getDecoded(nextIndex).then(() => {
+                if (gen !== playGeneration) return;
+                const nextSha = trackShaAt(nextIndex);
+                const nextBuf = ensureTrimmed(nextSha);
+                if (!nextBuf) throw new Error('Buffer suivant indisponible');
+                const nextGain = audioCtx.createGain();
+                nextGain.gain.setValueAtTime(0, fadeStart);
+                nextGain.gain.linearRampToValueAtTime(1, endTime);
+                nextGain.connect(audioCtx.destination);
+                const ns = audioCtx.createBufferSource();
+                ns.buffer = nextBuf;
+                ns.connect(nextGain);
+                ns.start(fadeStart);
+                if (currentGainNode) {
+                    currentGainNode.gain.cancelScheduledValues(fadeStart);
+                    currentGainNode.gain.setValueAtTime(1, fadeStart);
+                    currentGainNode.gain.linearRampToValueAtTime(0.0001, endTime);
+                }
+                pendingNextSource = ns;
+                pendingNextGain = nextGain;
+                transitionTimer = setTimeout(() => {
+                    if (gen !== playGeneration) return;
+                    fadingOutSource = activeSource;
+                    fadingOutGain = activeGain;
+                    activeSource = ns;
+                    activeGain = nextGain;
+                    pendingNextSource = pendingNextGain = null;
+                    currentIndex = nextIndex;
+                    advancePlayCursor();
+                    startedAtCtx = fadeStart;
+                    startedAtOffset = 0;
+                    pauseOffset = 0;
+                    markNaturalAdvance();
+                    noteTrackStarted(currentIndex);
+                    pruneDecoded(currentIndex);
+                    if (indexAtPlayOffset(1) >= 0) getDecoded(indexAtPlayOffset(1));
+                    if (indexAtPlayOffset(2) >= 0) getDecoded(indexAtPlayOffset(2));
+                    statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
+                    updateTransportUi();
+                    scheduleIdleWarm(currentIndex);
+                    cleanupTimer = setTimeout(() => {
+                        killSourceGain(fadingOutSource, fadingOutGain);
+                        fadingOutSource = fadingOutGain = null;
+                    }, Math.max(0, (endTime - audioCtx.currentTime) * 1000 + 30));
+                    scheduleFollowing(gen, currentIndex, fadeStart, nextBuf.duration, activeGain);
+                }, Math.max(0, (fadeStart - audioCtx.currentTime) * 1000));
+            }).catch(err => {
+                console.error(err);
+                if (gen !== playGeneration) return;
+                statusEl.textContent = err.message || String(err);
+            });
+        }
+
+        async function playTrackWebAudio(index, offset = 0) {
+            await ensureAudioCtx();
+            const gen = ++playGeneration;
+            stopAllSources();
+            isPlaying = false;
+            currentIndex = index;
+            statusEl.textContent = `Chargement : ${tracks[index].name}…`;
+            updateTransportUi();
+
+            try {
+                if (indexAtPlayOffset(1) >= 0) getDecoded(indexAtPlayOffset(1));
+                if (indexAtPlayOffset(2) >= 0) getDecoded(indexAtPlayOffset(2));
+                if (indexAtPlayOffset(-1) >= 0) getDecoded(indexAtPlayOffset(-1));
+
+                const buffer = await getDecoded(index);
+                if (gen !== playGeneration) return;
+
+                offset = Math.max(0, Math.min(offset, Math.max(0, buffer.duration - 0.05)));
+                const gain = audioCtx.createGain();
+                gain.gain.setValueAtTime(1, audioCtx.currentTime);
+                gain.connect(audioCtx.destination);
+                const source = audioCtx.createBufferSource();
+                source.buffer = buffer;
+                source.connect(gain);
+                const when = audioCtx.currentTime + 0.03;
+                source.start(when, offset);
+                activeSource = source;
+                activeGain = gain;
+                startedAtCtx = when;
+                startedAtOffset = offset;
+                pauseOffset = offset;
+                isPlaying = true;
+                statusEl.textContent = `Piste ${index + 1} / ${tracks.length}`;
+                updateTransportUi();
+                noteTrackStarted(index);
+                startProgressLoop();
+                scheduleFollowing(gen, index, when, buffer.duration - offset, gain);
+                pruneDecoded(index);
+                scheduleIdleWarm(index);
+            } catch (e) {
+                console.error(e);
+                if (gen !== playGeneration) return;
+                isPlaying = false;
+                statusEl.textContent = e.message || String(e);
+                updateTransportUi();
+                stopProgressLoop();
+            }
+        }
+
+        function pauseWebAudio() {
+            if (!isPlaying) return;
+            pauseOffset = currentOffset();
+            const now = audioCtx.currentTime;
+            playGeneration++;
+            if (transitionTimer) { clearTimeout(transitionTimer); transitionTimer = null; }
+            if (cleanupTimer) { clearTimeout(cleanupTimer); cleanupTimer = null; }
+            if (activeGain) {
+                try {
+                    activeGain.gain.cancelScheduledValues(now);
+                    activeGain.gain.setValueAtTime(Math.max(activeGain.gain.value, 0.0001), now);
+                    activeGain.gain.linearRampToValueAtTime(0.0001, now + 0.02);
+                } catch (_) {}
+            }
+            if (pendingNextSource || pendingNextGain) {
+                killSourceGain(pendingNextSource, pendingNextGain);
+                pendingNextSource = pendingNextGain = null;
+            }
+            const genAtPause = playGeneration;
+            setTimeout(() => {
+                if (playGeneration !== genAtPause) return;
+                killSourceGain(activeSource, activeGain);
+                killSourceGain(fadingOutSource, fadingOutGain);
+                activeSource = activeGain = null;
+                fadingOutSource = fadingOutGain = null;
+            }, 25);
+            isPlaying = false;
+            statusEl.textContent = 'En pause';
+            updateTransportUi();
+            stopProgressLoop();
+            updateProgressUi();
+        }
+
+        // ===================== Shared API =====================
+
+        async function playTrack(index, offset = 0) {
+            if (!ready) return;
+            syncPlayPosToIndex(index);
+            if (USE_HTML_ENGINE) return playTrackHtml(index, offset);
+            return playTrackWebAudio(index, offset);
+        }
+
+        function pause() {
+            if (USE_HTML_ENGINE) return pauseHtml();
+            return pauseWebAudio();
+        }
+
+        async function togglePlayPause() {
+            if (!ready) return;
+            if (isPlaying) {
+                pause();
+                return;
+            }
+            unlockHtmlPlayers();
+            if (USE_HTML_ENGINE && active.src && pauseOffset > 0 && Number.isFinite(active.duration)) {
+                try {
+                    active.currentTime = pauseOffset;
+                    await active.play();
+                    isPlaying = true;
+                    activeStalled = false;
+                    standbyPreloadAllowed = true;
+                    statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
+                    updateTransportUi();
+                    startProgressLoop();
+                    preloadStandby(peekNextIndex());
+                    scheduleHandoffFromActive();
+                    return;
+                } catch (_) {}
+            }
+            await playTrack(currentIndex, pauseOffset);
+        }
+
+        async function playPrev() {
+            unlockHtmlPlayers();
+            const pos = currentOffset();
+            const prevIndex = peekPrevIndex();
+            // > 3s (ou début de file) : retour au début ; sinon piste précédente
+            if (pos > 3 || prevIndex < 0) {
+                if (USE_HTML_ENGINE) await seekTo(0);
+                else await playTrack(currentIndex, 0);
+                return;
+            }
+            await playTrack(prevIndex, 0);
+        }
+
+        async function playNext() {
+            unlockHtmlPlayers();
+            const nextIndex = peekNextIndex();
+            if (nextIndex < 0) return;
+            advancePlayCursor();
+            await playTrack(nextIndex, 0);
+        }
+
+        function retargetStandbyAfterOrderChange() {
+            if (!USE_HTML_ENGINE) return;
+            if (isPlaying && standbyPreloadAllowed && !activeStalled) {
+                preloadStandby(peekNextIndex());
+            }
+        }
+
+        async function toggleShuffle() {
+            return;
+            if (!ready) return;
+            if (USE_HTML_ENGINE && handoffArmed) return;
+            const enabling = !shuffleEnabled;
+            const wasPlaying = isPlaying;
+            shuffleEnabled = enabling;
+            rebuildPlayOrders(enabling ? { randomStart: true } : {});
+            pauseOffset = 0;
+            if (USE_HTML_ENGINE) {
+                handoffDeferred = false;
+                clearHandoffTimer();
+            }
+            updateTransportUi();
+            if (enabling && wasPlaying) {
+                await playTrack(currentIndex, 0);
+                return;
+            }
+            retargetStandbyAfterOrderChange();
+            if (USE_HTML_ENGINE && isPlaying) scheduleHandoffFromActive();
+        }
+
+        async function seekTo(offset) {
+            pauseOffset = offset;
+            if (USE_HTML_ENGINE) {
+                if (!active.src) {
+                    updateProgressUi();
+                    updateMediaSession();
+                    return;
+                }
+                try { active.currentTime = offset; } catch (_) {}
+                handoffArmed = false;
+                clearHandoffTimer();
+                if (isPlaying) {
+                    try { await active.play(); } catch (_) {}
+                    scheduleHandoffFromActive();
+                }
+                updateProgressUi();
+                updateMediaSession();
+                return;
+            }
+            if (isPlaying) await playTrack(currentIndex, offset);
+            else {
+                updateProgressUi();
+                updateMediaSession();
+            }
+        }
+
+        function abandonHandoff(deferred) {
+            handoffArmed = false;
+            handoffDeferred = !!deferred;
+            if (USE_HTML_ENGINE && isPlaying && active.ended) {
+                onActiveEnded();
+                return;
+            }
+            if (!deferred && isPlaying) scheduleHandoffFromActive();
+        }
+
+        function cancelArmedHandoff() {
+            playGeneration++;
+            handoffArmed = false;
+            handoffDeferred = false;
+            cancelHtmlCrossfade();
+            clearHandoffTimer();
+            try { standby.pause(); } catch (_) {}
+            resetHtmlVolumes();
+        }
+
+        let endingAdvance = false;
+
+        function standbyReadyFor(index) {
+            const sha = trackShaAt(index);
+            const url = sha ? blobUrls.get(sha) : null;
+            return !!(url && audioSrcMatches(standby, url) && standby.readyState >= 2 && Number.isFinite(standby.duration) && standby.duration > 0);
+        }
+
+        async function startNextAfterEnd(nextIndex) {
+            if (standbyReadyFor(nextIndex)) {
+                const gen = ++playGeneration;
+                try {
+                    syncing = true;
+                    try { active.pause(); } catch (_) {}
+                    standby.currentTime = 0;
+                    setHtmlVolume(standby, 1);
+                    await standby.play();
+                    syncing = false;
+                    if (gen !== playGeneration) return;
+                    swapPlayers();
+                    currentIndex = nextIndex;
+                    syncPlayPosToIndex(currentIndex);
+                    pauseOffset = 0;
+                    isPlaying = true;
+                    handoffArmed = false;
+                    handoffDeferred = false;
+                    activeStalled = false;
+                    standbyPreloadAllowed = true;
+                    statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
+                    updateTransportUi();
+                    noteTrackStarted(currentIndex);
+                    startProgressLoop();
+                    scheduleHandoffFromActive();
+                    preloadStandby(peekNextIndex());
+                    return;
+                } catch (e) {
+                    console.warn(e);
+                    syncing = false;
+                }
+            }
+            await playTrack(nextIndex, 0);
+        }
+
+        function onActiveEnded() {
+            if (syncing || endingAdvance) return;
+            if (handoffArmed) {
+                if (!standby.paused && !standby.ended) {
+                    finishHtmlHandoff(peekNextIndex());
+                    return;
+                }
+                cancelArmedHandoff();
+            }
+            handoffDeferred = false;
+            activeStalled = false;
+            const nextIndex = peekNextIndex();
+            if (nextIndex >= 0) {
+                markNaturalAdvance();
+                if (playNextOnActiveElement(nextIndex)) return;
+                endingAdvance = true;
+                advancePlayCursor();
+                Promise.resolve(startNextAfterEnd(nextIndex)).finally(() => { endingAdvance = false; });
+                return;
+            }
+            isPlaying = false;
+            pauseOffset = 0;
+            statusEl.textContent = "Fin de l'album.";
+            updateTransportUi();
+            stopProgressLoop();
+        }
+
+        function onActiveBufferPressure(el) {
+            if (el !== active || !isPlaying || syncing) return;
+            const dur = active.duration;
+            if (Number.isFinite(dur) && dur - active.currentTime <= 1.5) return;
+            activeStalled = true;
+            standbyPreloadAllowed = false;
+        }
+
+        function onActivePlayingAgain(el) {
+            if (el !== active || !isPlaying) return;
+            const wasStalled = activeStalled;
+            activeStalled = false;
+            if (!standbyPreloadAllowed || wasStalled) {
+                standbyPreloadAllowed = true;
+                preloadStandby(peekNextIndex());
+            }
+        }
+
+        function onHtmlMediaError(el) {
+            if (syncing) return;
+            if (el === active) {
+                const sha = trackShaAt(currentIndex);
+                if (sha) {
+                    failedShas.add(sha);
+                    hardInvalidateTrack(sha);
+                }
+                activeStalled = true;
+                standbyPreloadAllowed = false;
+                if (isPlaying) {
+                    isPlaying = false;
+                    pauseOffset = currentOffset();
+                    statusEl.textContent = 'Buffer interrompu — retentez la piste';
+                    updateTransportUi();
+                    stopProgressLoop();
+                }
+                return;
+            }
+            if (el === standby) {
+                const sha = trackShaAt(peekNextIndex());
+                if (sha) {
+                    failedShas.add(sha);
+                    hardInvalidateTrack(sha);
+                }
+            }
+        }
+
+        if (USE_HTML_ENGINE) {
+            audioA.addEventListener('ended', () => { if (active === audioA) onActiveEnded(); });
+            audioB.addEventListener('ended', () => { if (active === audioB) onActiveEnded(); });
+            audioA.addEventListener('timeupdate', () => {
+                if (active === audioA && isPlaying) maybeHandoff();
+            });
+            audioB.addEventListener('timeupdate', () => {
+                if (active === audioB && isPlaying) maybeHandoff();
+            });
+            audioA.addEventListener('waiting', () => onActiveBufferPressure(audioA));
+            audioB.addEventListener('waiting', () => onActiveBufferPressure(audioB));
+            audioA.addEventListener('stalled', () => onActiveBufferPressure(audioA));
+            audioB.addEventListener('stalled', () => onActiveBufferPressure(audioB));
+            audioA.addEventListener('playing', () => onActivePlayingAgain(audioA));
+            audioB.addEventListener('playing', () => onActivePlayingAgain(audioB));
+            audioA.addEventListener('canplay', () => onActivePlayingAgain(audioA));
+            audioB.addEventListener('canplay', () => onActivePlayingAgain(audioB));
+            audioA.addEventListener('error', () => onHtmlMediaError(audioA));
+            audioB.addEventListener('error', () => onHtmlMediaError(audioB));
+            audioA.addEventListener('pause', () => {
+                if (audioA.ended) return;
+                if (!syncing && !htmlUnlocking && active === audioA && isPlaying) pause();
+            });
+            audioB.addEventListener('pause', () => {
+                if (audioB.ended) return;
+                if (!syncing && !htmlUnlocking && active === audioB && isPlaying) pause();
+            });
+            audioA.addEventListener('play', () => {
+                if (!syncing && !htmlUnlocking && active === audioA && !isPlaying && ready) togglePlayPause();
+            });
+            audioB.addEventListener('play', () => {
+                if (!syncing && !htmlUnlocking && active === audioB && !isPlaying && ready) togglePlayPause();
+            });
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                if (USE_HTML_ENGINE && isPlaying) scheduleHandoffFromActive();
+                return;
+            }
+            updateMediaPosition();
+            if (USE_HTML_ENGINE && active.ended && peekNextIndex() >= 0) onActiveEnded();
+            else if (USE_HTML_ENGINE && isPlaying && !handoffArmed) scheduleHandoffFromActive();
+            refreshTrackList();
+        });
+
+        seekEl.addEventListener('pointerdown', () => { seeking = true; });
+        seekEl.addEventListener('input', () => {
+            seeking = true;
+            const dur = currentDuration();
+            if (dur > 0) timeCurrentEl.textContent = formatTime((Number(seekEl.value) / 1000) * dur);
+        });
+        seekEl.addEventListener('change', async () => {
+            const dur = currentDuration();
+            const offset = dur > 0 ? (Number(seekEl.value) / 1000) * dur : 0;
+            seeking = false;
+            await seekTo(offset);
+        });
+
+        function clearButtonFocus(btn) {
+            const clear = () => { try { btn.blur(); } catch (_) {} };
+            btn.addEventListener('pointerup', clear);
+            btn.addEventListener('pointercancel', clear);
+            btn.addEventListener('touchend', clear, { passive: true });
+            btn.addEventListener('click', () => {
+                clear();
+                requestAnimationFrame(clear);
+                setTimeout(clear, 50);
+            });
+        }
+
+        const SCORES_PATH = 'transition-scores.json';
+        const VERSIONS_PATH = 'order-versions.json';
+        const pairLabelEl = document.getElementById('pairLabel');
+        const scoreRowEl = document.getElementById('scoreRow');
+        const saveStatusEl = document.getElementById('saveStatus');
+        const coverageTextEl = document.getElementById('coverageText');
+        const statsBodyEl = document.getElementById('statsBody');
+        const matrixWrapEl = document.getElementById('matrixWrap');
+        const statsFilterEl = document.getElementById('statsFilter');
+        const statsSortEl = document.getElementById('statsSort');
+        const builderListEl = document.getElementById('builderList');
+        const poolListEl = document.getElementById('poolList');
+        const builderScoreEl = document.getElementById('builderScore');
+        const versionNameEl = document.getElementById('versionName');
+        const versionListEl = document.getElementById('versionList');
+        const versionStatusEl = document.getElementById('versionStatus');
+
+        function markNaturalAdvance() {
+            naturalAdvancePending = true;
+        }
+
+        function noteTrackStarted(index) {
+            const title = titleKey(tracks[index]);
+            if (title && title !== lastPlayedTitle) {
+                if (naturalAdvancePending && lastPlayedTitle) {
+                    rateablePair = { from: lastPlayedTitle, to: title };
+                } else {
+                    rateablePair = null;
+                }
+                lastPlayedTitle = title;
+            }
+            naturalAdvancePending = false;
+            renderRatingUi();
+        }
+
+        function utf8ToBase64(text) {
+            const bytes = new TextEncoder().encode(text);
+            let bin = '';
+            bytes.forEach(b => { bin += String.fromCharCode(b); });
+            return btoa(bin);
+        }
+
+        function base64ToUtf8(b64) {
+            const bin = atob(String(b64).replace(/\n/g, ''));
+            const bytes = Uint8Array.from(bin, ch => ch.charCodeAt(0));
+            return new TextDecoder().decode(bytes);
+        }
+
+        function setStatus(el, text, kind) {
+            if (!el) return;
+            el.textContent = text || '';
+            el.classList.remove('ok', 'err');
+            if (kind) el.classList.add(kind);
+        }
+
+        function explainSaveError(err) {
+            const msg = err && err.message ? err.message : String(err);
+            if (msg.includes('HTTP 403')) {
+                return 'Écriture refusée : le token GitHub doit avoir Contents en lecture et écriture sur albino.';
+            }
+            return msg;
+        }
+
+        async function loadRepoJson(path, fallback) {
+            const res = await fetch(`${API}/${path}?ref=${BRANCH}`, {
+                headers: apiHeaders(),
+                cache: 'no-store'
+            });
+            if (res.status === 404) return { data: fallback, sha: null };
+            if (!res.ok) {
+                const body = await res.text();
+                throw new Error(`Lecture ${path} : HTTP ${res.status} — ${body.slice(0, 180)}`);
+            }
+            const meta = await res.json();
+            const parsed = JSON.parse(base64ToUtf8(meta.content || ''));
+            return { data: parsed, sha: meta.sha || null };
+        }
+
+        async function saveRepoJson(path, data, sha, message) {
+            const payload = {
+                message,
+                content: utf8ToBase64(JSON.stringify(data, null, 2) + '\n'),
+                branch: BRANCH
+            };
+            if (sha) payload.sha = sha;
+            const res = await fetch(`${API}/${path}`, {
+                method: 'PUT',
+                headers: apiHeaders(),
+                body: JSON.stringify(payload)
+            });
+            if (res.status === 409) {
+                const fresh = await loadRepoJson(path, data);
+                return saveRepoJson(path, data, fresh.sha, message);
+            }
+            if (!res.ok) {
+                const body = await res.text();
+                throw new Error(`Écriture ${path} : HTTP ${res.status} — ${body.slice(0, 180)}`);
+            }
+            const meta = await res.json();
+            return meta.content?.sha || null;
+        }
+
+        function enqueuePersist(task) {
+            persistQueue = persistQueue.then(task, task);
+            return persistQueue;
+        }
+
+        function scoresDocument() {
+            return { version: 1, pairs: scorePairs };
+        }
+
+        function versionsDocument() {
+            return { version: 1, versions: orderVersions };
+        }
+
+        async function loadOrderData() {
+            const scores = await loadRepoJson(SCORES_PATH, { version: 1, pairs: {} });
+            scorePairs = (scores.data && scores.data.pairs && typeof scores.data.pairs === 'object')
+                ? scores.data.pairs
+                : {};
+            scoresSha = scores.sha;
+            const versions = await loadRepoJson(VERSIONS_PATH, { version: 1, versions: [] });
+            orderVersions = Array.isArray(versions.data?.versions) ? versions.data.versions : [];
+            versionsSha = versions.sha;
+        }
+
+        function albumTitles() {
+            return tracks.map(titleKey);
+        }
+
+        function allDirectedPairs() {
+            const titles = albumTitles();
+            const pairs = [];
+            for (const from of titles) {
+                for (const to of titles) {
+                    if (from !== to) pairs.push({ from, to });
+                }
+            }
+            return pairs;
+        }
+
+        function pairRecord(from, to) {
+            const votes = votesFor(from, to);
+            return {
+                from,
+                to,
+                votes: votes.length,
+                avg: averageFor(from, to)
+            };
+        }
+
+        function avgClass(avg) {
+            if (avg == null) return 'avg-none';
+            if (avg >= 7) return 'avg-high';
+            if (avg >= 4) return 'avg-mid';
+            return 'avg-low';
+        }
+
+        function formatAvg(avg) {
+            return avg == null ? '—' : avg.toFixed(1);
+        }
+
+        function renderRatingUi() {
+            scoreRowEl.innerHTML = '';
+            const canRate = !!(rateablePair && rateablePair.from && rateablePair.to);
+            if (canRate) {
+                const rec = pairRecord(rateablePair.from, rateablePair.to);
+                pairLabelEl.textContent = `${rateablePair.from} → ${rateablePair.to}` +
+                    (rec.votes ? ` · moyenne ${formatAvg(rec.avg)} (${rec.votes} vote${rec.votes > 1 ? 's' : ''})` : ' · pas encore noté');
+            } else {
+                pairLabelEl.textContent = 'La note s’ouvre seulement après une fin naturelle de la piste précédente.';
+            }
+            for (let n = 0; n <= 10; n++) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.textContent = String(n);
+                btn.disabled = !canRate;
+                btn.addEventListener('click', () => submitRating(n));
+                scoreRowEl.appendChild(btn);
+            }
+        }
+
+        async function submitRating(score) {
+            if (!rateablePair) return;
+            const from = rateablePair.from;
+            const to = rateablePair.to;
+            if (!scorePairs[from]) scorePairs[from] = {};
+            if (!Array.isArray(scorePairs[from][to])) scorePairs[from][to] = [];
+            scorePairs[from][to].push({ score, at: new Date().toISOString() });
+            renderRatingUi();
+            renderOrderTools();
+            setStatus(saveStatusEl, 'Enregistrement de la note…');
+            try {
+                await enqueuePersist(async () => {
+                    scoresSha = await saveRepoJson(
+                        SCORES_PATH,
+                        scoresDocument(),
+                        scoresSha,
+                        `Note ${from} → ${to} : ${score}`
+                    );
+                });
+                setStatus(saveStatusEl, `Note ${score} enregistrée pour ${from} → ${to}.`, 'ok');
+            } catch (e) {
+                console.error(e);
+                setStatus(saveStatusEl, explainSaveError(e), 'err');
+            }
+        }
+
+        function renderCoverage() {
+            const pairs = allDirectedPairs();
+            let rated = 0;
+            let votes = 0;
+            for (const pair of pairs) {
+                const rec = pairRecord(pair.from, pair.to);
+                if (rec.votes) {
+                    rated += 1;
+                    votes += rec.votes;
+                }
+            }
+            coverageTextEl.textContent = `${rated} / ${pairs.length} enchaînements notés · ${votes} vote${votes > 1 ? 's' : ''} · ${pairs.length - rated} encore inexplorés`;
+        }
+
+        function renderStatsTable() {
+            const filter = statsFilterEl.value;
+            const sort = statsSortEl.value;
+            let rows = allDirectedPairs().map(pair => pairRecord(pair.from, pair.to));
+            if (filter === 'rated') rows = rows.filter(r => r.votes);
+            if (filter === 'unrated') rows = rows.filter(r => !r.votes);
+            rows.sort((a, b) => {
+                if (sort === 'avg-desc') return (b.avg ?? -1) - (a.avg ?? -1) || b.votes - a.votes;
+                if (sort === 'avg-asc') return (a.avg ?? 99) - (b.avg ?? 99) || b.votes - a.votes;
+                if (sort === 'votes-desc') return b.votes - a.votes || (b.avg ?? -1) - (a.avg ?? -1);
+                return a.from.localeCompare(b.from, 'fr') || a.to.localeCompare(b.to, 'fr');
+            });
+            statsBodyEl.innerHTML = rows.slice(0, 400).map(r => (
+                `<tr><td>${r.from}</td><td>${r.to}</td><td>${formatAvg(r.avg)}</td><td>${r.votes || '—'}</td></tr>`
+            )).join('') || '<tr><td colspan="4">Aucun couple dans ce filtre.</td></tr>';
+        }
+
+        function renderMatrix() {
+            const titles = albumTitles();
+            const head = `<tr><th class="row-h">N−1 \\ N</th>${titles.map(t => `<th title="${t}">${t.slice(0, 10)}</th>`).join('')}</tr>`;
+            const body = titles.map(from => {
+                const cells = titles.map(to => {
+                    if (from === to) return '<td class="avg-none">·</td>';
+                    const avg = averageFor(from, to);
+                    const label = avg == null ? '' : avg.toFixed(0);
+                    return `<td class="${avgClass(avg)}" title="${from} → ${to} : ${formatAvg(avg)}">${label}</td>`;
+                }).join('');
+                return `<tr><td class="row-h" title="${from}">${from}</td>${cells}</tr>`;
+            }).join('');
+            matrixWrapEl.innerHTML = `<table class="matrix"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+        }
+
+        function draftScoreSummary() {
+            if (draftTitles.length < 2) return 'Ajoute au moins deux titres pour voir le score des enchaînements.';
+            let known = 0;
+            let sum = 0;
+            let missing = 0;
+            for (let i = 1; i < draftTitles.length; i++) {
+                const avg = averageFor(draftTitles[i - 1], draftTitles[i]);
+                if (avg == null) missing += 1;
+                else {
+                    known += 1;
+                    sum += avg;
+                }
+            }
+            const avg = known ? (sum / known).toFixed(2) : '—';
+            return `${draftTitles.length} titres · ${known} enchaînement${known > 1 ? 's' : ''} noté${known > 1 ? 's' : ''} (moy. ${avg}) · ${missing} non noté${missing > 1 ? 's' : ''}`;
+        }
+
+        function renderBuilder() {
+            builderScoreEl.textContent = draftScoreSummary();
+            builderListEl.innerHTML = '';
+            draftTitles.forEach((title, i) => {
+                const li = document.createElement('li');
+                const prev = i > 0 ? averageFor(draftTitles[i - 1], title) : null;
+                li.innerHTML = `<span class="num">${String(i + 1).padStart(2, '0')}</span><span>${title}<div class="link-score">${i === 0 ? 'début' : `depuis précédent : ${formatAvg(prev)}`}</div></span>`;
+                const actions = document.createElement('div');
+                actions.className = 'builder-actions';
+                const up = document.createElement('button');
+                up.type = 'button';
+                up.textContent = '↑';
+                up.disabled = i === 0;
+                up.addEventListener('click', () => moveDraft(i, -1));
+                const down = document.createElement('button');
+                down.type = 'button';
+                down.textContent = '↓';
+                down.disabled = i === draftTitles.length - 1;
+                down.addEventListener('click', () => moveDraft(i, 1));
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.textContent = '×';
+                remove.addEventListener('click', () => {
+                    draftTitles.splice(i, 1);
+                    renderBuilder();
+                });
+                actions.append(up, down, remove);
+                li.appendChild(actions);
+                builderListEl.appendChild(li);
+            });
+            const remaining = albumTitles().filter(t => !draftTitles.includes(t));
+            poolListEl.innerHTML = '';
+            remaining.forEach(title => {
+                const li = document.createElement('li');
+                const from = draftTitles[draftTitles.length - 1];
+                const avg = from ? averageFor(from, title) : null;
+                li.innerHTML = `<span></span><span>${title}</span><span class="link-score">${from ? formatAvg(avg) : ''}</span>`;
+                li.addEventListener('click', () => {
+                    draftTitles.push(title);
+                    renderBuilder();
+                });
+                poolListEl.appendChild(li);
+            });
+        }
+
+        function moveDraft(index, delta) {
+            const next = index + delta;
+            if (next < 0 || next >= draftTitles.length) return;
+            const tmp = draftTitles[index];
+            draftTitles[index] = draftTitles[next];
+            draftTitles[next] = tmp;
+            renderBuilder();
+        }
+
+        function pathKnownScore(titles) {
+            let score = 0;
+            for (let i = 1; i < titles.length; i++) {
+                const avg = averageFor(titles[i - 1], titles[i]);
+                score += avg == null ? 0 : avg;
+            }
+            return score;
+        }
+
+        function improvePath(titles) {
+            let best = titles.slice();
+            let bestScore = pathKnownScore(best);
+            let improved = true;
+            while (improved) {
+                improved = false;
+                for (let i = 0; i < best.length - 2; i++) {
+                    for (let j = i + 2; j < best.length; j++) {
+                        const candidate = best.slice(0, i + 1).concat(best.slice(i + 1, j + 1).reverse(), best.slice(j + 1));
+                        const score = pathKnownScore(candidate);
+                        if (score > bestScore + 1e-9) {
+                            best = candidate;
+                            bestScore = score;
+                            improved = true;
+                        }
+                    }
+                }
+            }
+            return best;
+        }
+
+        function suggestOrder() {
+            const titles = albumTitles();
+            let best = titles.slice();
+            let bestScore = -1;
+            for (const start of titles) {
+                const unused = new Set(titles);
+                unused.delete(start);
+                const path = [start];
+                while (unused.size) {
+                    let pick = null;
+                    let pickScore = -1;
+                    for (const title of unused) {
+                        const avg = averageFor(path[path.length - 1], title);
+                        const value = avg == null ? 0 : avg;
+                        if (value > pickScore) {
+                            pickScore = value;
+                            pick = title;
+                        }
+                    }
+                    path.push(pick);
+                    unused.delete(pick);
+                }
+                const improved = improvePath(path);
+                const score = pathKnownScore(improved);
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = improved;
+                }
+            }
+            draftTitles = best;
+            renderBuilder();
+        }
+
+        function renderVersions() {
+            versionListEl.innerHTML = '';
+            if (!orderVersions.length) {
+                versionListEl.innerHTML = '<li><span></span><span>Aucune version enregistrée.</span><span></span></li>';
+                return;
+            }
+            orderVersions.forEach(version => {
+                const li = document.createElement('li');
+                const when = version.updatedAt || version.createdAt || '';
+                li.innerHTML = `<span></span><span>${version.name}<div class="link-score">${(version.titles || []).length} titres · ${when.slice(0, 16).replace('T', ' ')}</div></span>`;
+                const actions = document.createElement('div');
+                actions.className = 'builder-actions';
+                const load = document.createElement('button');
+                load.type = 'button';
+                load.textContent = 'Charger';
+                load.addEventListener('click', () => {
+                    draftTitles = (version.titles || []).filter(t => albumTitles().includes(t));
+                    versionNameEl.value = version.name || '';
+                    renderBuilder();
+                    setStatus(versionStatusEl, `Version « ${version.name} » chargée.`, 'ok');
+                });
+                const del = document.createElement('button');
+                del.type = 'button';
+                del.textContent = 'Suppr.';
+                del.addEventListener('click', () => deleteVersion(version.id));
+                actions.append(load, del);
+                li.appendChild(actions);
+                versionListEl.appendChild(li);
+            });
+        }
+
+        async function saveVersion() {
+            const name = (versionNameEl.value || '').trim();
+            if (!name) {
+                setStatus(versionStatusEl, 'Donne un nom à la version.', 'err');
+                return;
+            }
+            if (draftTitles.length !== tracks.length) {
+                setStatus(versionStatusEl, 'L’ordre doit contenir tous les titres de l’album.', 'err');
+                return;
+            }
+            const now = new Date().toISOString();
+            const existing = orderVersions.find(v => v.name === name);
+            if (existing) {
+                existing.titles = draftTitles.slice();
+                existing.updatedAt = now;
+            } else {
+                orderVersions.push({
+                    id: `${Date.now()}`,
+                    name,
+                    createdAt: now,
+                    updatedAt: now,
+                    titles: draftTitles.slice()
+                });
+            }
+            renderVersions();
+            setStatus(versionStatusEl, 'Enregistrement de la version…');
+            try {
+                await enqueuePersist(async () => {
+                    versionsSha = await saveRepoJson(
+                        VERSIONS_PATH,
+                        versionsDocument(),
+                        versionsSha,
+                        `Version d’ordre : ${name}`
+                    );
+                });
+                setStatus(versionStatusEl, `Version « ${name} » enregistrée.`, 'ok');
+            } catch (e) {
+                console.error(e);
+                setStatus(versionStatusEl, explainSaveError(e), 'err');
+            }
+        }
+
+        async function deleteVersion(id) {
+            const version = orderVersions.find(v => v.id === id);
+            if (!version) return;
+            orderVersions = orderVersions.filter(v => v.id !== id);
+            renderVersions();
+            setStatus(versionStatusEl, 'Suppression…');
+            try {
+                await enqueuePersist(async () => {
+                    versionsSha = await saveRepoJson(
+                        VERSIONS_PATH,
+                        versionsDocument(),
+                        versionsSha,
+                        `Suppression version d’ordre : ${version.name}`
+                    );
+                });
+                setStatus(versionStatusEl, `Version « ${version.name} » supprimée.`, 'ok');
+            } catch (e) {
+                console.error(e);
+                setStatus(versionStatusEl, explainSaveError(e), 'err');
+            }
+        }
+
+        function renderOrderTools() {
+            renderCoverage();
+            renderStatsTable();
+            renderMatrix();
+            renderBuilder();
+            renderVersions();
+            renderRatingUi();
+        }
+
+        function bindOrderUi() {
+            document.querySelectorAll('.tabs button').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b === btn ? 'true' : 'false'));
+                    document.querySelectorAll('.panel').forEach(panel => panel.classList.toggle('active', panel.id === `panel-${btn.dataset.tab}`));
+                });
+            });
+            statsFilterEl.addEventListener('change', renderStatsTable);
+            statsSortEl.addEventListener('change', renderStatsTable);
+            document.getElementById('btnSuggest').addEventListener('click', suggestOrder);
+            document.getElementById('btnClearDraft').addEventListener('click', () => {
+                draftTitles = [];
+                renderBuilder();
+            });
+            document.getElementById('btnSaveVersion').addEventListener('click', saveVersion);
+            renderRatingUi();
+        }
+
+        statusEl.title = 'Cliquer pour recharger la liste des pistes';
+        statusEl.style.cursor = 'pointer';
+        statusEl.addEventListener('click', () => {
+            if (!ready) return;
+            statusEl.textContent = 'Actualisation de la liste…';
+            refreshTrackList({ force: true });
+        });
+
+        btnPlayPause.addEventListener('click', () => togglePlayPause());
+        btnPrev.addEventListener('click', () => playPrev());
+        btnNext.addEventListener('click', () => playNext());
+        [btnPlayPause, btnPrev, btnNext].forEach(clearButtonFocus);
+        bindOrderUi();
+
+        (async function init() {
+            showDeployStamp();
+            try {
+                await loadTrackList();
+                await loadOrderData();
+                shuffleEnabled = true;
+                rebuildPlayOrders({ randomStart: true });
+                ready = true;
+                setupMediaSessionHandlers();
+                renderPlaylist();
+                renderOrderTools();
+                statusEl.textContent = formatPlaylistStatus('shuffle pondéré');
+                btnPlayPause.disabled = false;
+                btnPrev.disabled = false;
+                btnNext.disabled = peekNextIndex() < 0;
+                trackTitleEl.textContent = titleKey(tracks[currentIndex] || tracks[0]);
+                updateTransportUi();
+                scheduleIdleWarm(currentIndex);
+            } catch (e) {
+                console.error(e);
+                statusEl.textContent = e.message || String(e);
+            }
+        })();
+</script>
+</body>
+</html>
