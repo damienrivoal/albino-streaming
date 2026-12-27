@@ -38,7 +38,7 @@
             display: flex;
             align-items: flex-start;
             justify-content: center;
-            padding: calc(24px + var(--safe-top)) calc(16px + var(--safe-right)) calc(40px + var(--safe-bottom)) calc(16px + var(--safe-left));
+            padding: calc(24px + var(--safe-top)) calc(16px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(16px + var(--safe-left));
             -webkit-tap-highlight-color: transparent;
             touch-action: manipulation;
         }
@@ -246,33 +246,39 @@
             white-space: nowrap;
         }
         #playlist li.active .dur { color: #bdbdbd; }
-        .deploy-stamp {
-            display: block;
+        .player-footer {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 12px;
             margin: 14px 0 0;
             padding-top: 12px;
             border-top: 1px solid #262626;
+        }
+        .deploy-stamp {
+            display: block;
+            margin: 0;
+            padding: 0;
+            border: none;
             font-size: 11px;
             line-height: 1.4;
             color: var(--muted);
             font-variant-numeric: tabular-nums;
         }
         .order-link {
-            position: fixed;
-            right: calc(12px + var(--safe-right));
-            bottom: calc(8px + var(--safe-bottom));
-            z-index: 20;
+            margin-left: auto;
             color: #4f4f4f;
             text-decoration: none;
             font-size: 18px;
             letter-spacing: 0.14em;
             line-height: 1;
-            padding: 6px 4px;
+            padding: 2px 0 2px 8px;
         }
         .order-link:hover { color: #6a6a6a; }
 
         @media (max-width: 520px) {
             body {
-                padding: calc(8px + var(--safe-top)) calc(8px + var(--safe-right)) calc(36px + var(--safe-bottom)) calc(8px + var(--safe-left));
+                padding: calc(8px + var(--safe-top)) calc(8px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(8px + var(--safe-left));
             }
             .player-box {
                 width: 100%;
@@ -315,7 +321,7 @@
                 padding: 14px;
                 border-bottom-color: #1f1f1f;
             }
-            .deploy-stamp {
+            .player-footer {
                 margin: 10px 14px 0;
                 padding-top: 10px;
                 border-top-color: #1f1f1f;
@@ -356,10 +362,11 @@
 
         <p class="playlist-label">Playlist</p>
         <ul id="playlist"></ul>
-        <time class="deploy-stamp" id="deployStamp" hidden></time>
+        <div class="player-footer">
+            <time class="deploy-stamp" id="deployStamp" hidden></time>
+            <a class="order-link" href="order.html" aria-label="Outil d’ordre">...</a>
+        </div>
     </div>
-
-    <a class="order-link" href="order.html" aria-label="Outil d’ordre">...</a>
 
     <audio id="playerAudioA" preload="auto" playsinline></audio>
     <audio id="playerAudioB" preload="auto" playsinline></audio>
