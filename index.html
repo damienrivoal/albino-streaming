@@ -38,7 +38,7 @@
             display: flex;
             align-items: flex-start;
             justify-content: center;
-            padding: calc(24px + var(--safe-top)) calc(16px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(16px + var(--safe-left));
+            padding: calc(24px + var(--safe-top)) calc(16px + var(--safe-right)) calc(40px + var(--safe-bottom)) calc(16px + var(--safe-left));
             -webkit-tap-highlight-color: transparent;
             touch-action: manipulation;
         }
@@ -257,17 +257,22 @@
             font-variant-numeric: tabular-nums;
         }
         .order-link {
-            display: inline-block;
-            margin-top: 10px;
-            color: #5a5a5a;
+            position: fixed;
+            right: calc(12px + var(--safe-right));
+            bottom: calc(8px + var(--safe-bottom));
+            z-index: 20;
+            color: #4f4f4f;
             text-decoration: none;
-            font-size: 11px;
+            font-size: 18px;
+            letter-spacing: 0.14em;
+            line-height: 1;
+            padding: 6px 4px;
         }
-        .order-link:hover { color: var(--muted); }
+        .order-link:hover { color: #6a6a6a; }
 
         @media (max-width: 520px) {
             body {
-                padding: calc(8px + var(--safe-top)) calc(8px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(8px + var(--safe-left));
+                padding: calc(8px + var(--safe-top)) calc(8px + var(--safe-right)) calc(36px + var(--safe-bottom)) calc(8px + var(--safe-left));
             }
             .player-box {
                 width: 100%;
@@ -315,7 +320,6 @@
                 padding-top: 10px;
                 border-top-color: #1f1f1f;
             }
-            .order-link { margin: 10px 14px 0; }
         }
     </style>
 </head>
@@ -352,9 +356,10 @@
 
         <p class="playlist-label">Playlist</p>
         <ul id="playlist"></ul>
-        <a class="order-link" href="order.html">ordre</a>
         <time class="deploy-stamp" id="deployStamp" hidden></time>
     </div>
+
+    <a class="order-link" href="order.html" aria-label="Outil d’ordre">...</a>
 
     <audio id="playerAudioA" preload="auto" playsinline></audio>
     <audio id="playerAudioB" preload="auto" playsinline></audio>
