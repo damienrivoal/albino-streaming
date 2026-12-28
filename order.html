@@ -240,8 +240,32 @@
         .pool-list li { cursor: pointer; }
         .pool-list li:hover, .version-list li:hover { background: #1d1d1d; }
         .link-score { color: var(--muted); font-variant-numeric: tabular-nums; }
-        .builder-actions { display: flex; gap: 4px; }
+        .builder-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
         .builder-actions button { padding: 4px 7px; }
+        .playlist-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin: 0 0 8px;
+        }
+        .playlist-head .playlist-label { margin: 0; }
+        .playlist-head button {
+            background: #2a2a2a;
+            color: var(--text);
+            border: 1px solid #333;
+            border-radius: 8px;
+            padding: 6px 8px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .version-section-title {
+            margin: 12px 0 6px;
+            color: var(--muted);
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
         .split-2 {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -505,6 +529,11 @@
                 padding: 0 14px;
                 margin-bottom: 4px;
             }
+            .playlist-head {
+                padding: 0 14px;
+                margin-bottom: 4px;
+            }
+            .playlist-head .playlist-label { padding: 0; }
             #playlist {
                 border-top: none;
             }
@@ -565,7 +594,10 @@
             <p class="save-status" id="saveStatus"></p>
         </div>
 
-        <p class="playlist-label">Cycle pondéré</p>
+        <div class="playlist-head">
+            <p class="playlist-label" id="playlistModeLabel">Cycle pondéré</p>
+            <button type="button" id="btnReturnShuffle" hidden>Cycle pondéré</button>
+        </div>
         <ul id="playlist"></ul>
         </div>
         <div>
@@ -612,8 +644,10 @@
                     <p class="hint" id="builderScore">Ajoute des titres pour composer une version.</p>
                     <div class="toolbar">
                         <button type="button" id="btnSuggest">Suggérer un ordre</button>
+                        <button type="button" id="btnListenDraft">Écouter cet ordre</button>
                         <button type="button" id="btnClearDraft">Vider</button>
                     </div>
+                    <p class="save-status" id="builderStatus"></p>
                     <div class="split-2">
                         <div>
                             <p class="playlist-label">Ordre en cours</p>
@@ -632,6 +666,8 @@
                         <button type="button" class="primary" id="btnSaveVersion">Enregistrer</button>
                     </div>
                     <ul class="version-list" id="versionList"></ul>
+                    <p class="version-section-title" id="archivedTitle" hidden>Versions archivées</p>
+                    <ul class="version-list" id="archivedVersionList"></ul>
                     <p class="save-status" id="versionStatus"></p>
                 </div>
             </section>
@@ -677,6 +713,11 @@
         let orderVersions = [];
         let versionsSha = null;
         let draftTitles = [];
+        let listenMode = 'shuffle';
+        let listenLabel = '';
+        let fixedTitles = [];
+        let fixedOrderShas = [];
+        let loadedVersionId = null;
         let naturalAdvancePending = false;
         let lastPlayedTitle = null;
         let rateablePair = null;
@@ -970,7 +1011,57 @@
         }
 
         function sequentialOrder() {
+            if (listenMode === 'fixed' && fixedOrderShas.length) return fixedOrderShas.slice();
             return albumShas();
+        }
+
+        function shaForTitle(title) {
+            const key = titleKey(title);
+            const track = tracks.find(item => titleKey(item) === key);
+            return track ? track.sha : null;
+        }
+
+        function shasForTitles(titles) {
+            const shas = [];
+            const seen = new Set();
+            for (const title of titles || []) {
+                const sha = shaForTitle(title);
+                if (sha && !seen.has(sha)) {
+                    shas.push(sha);
+                    seen.add(sha);
+                }
+            }
+            return shas;
+        }
+
+        function completeOrderTitles(titles) {
+            const clean = [];
+            const seen = new Set();
+            for (const title of titles || []) {
+                const key = titleKey(title);
+                if (!key || seen.has(key) || !albumTitles().includes(key)) continue;
+                clean.push(key);
+                seen.add(key);
+            }
+            return clean;
+        }
+
+        function playbackTrackLabel() {
+            if (listenMode === 'fixed' && playOrder.length) {
+                return `Piste ${playPos + 1} / ${playOrder.length}`;
+            }
+            return `Piste ${currentIndex + 1} / ${tracks.length}`;
+        }
+
+        function updatePlaylistModeUi() {
+            if (!playlistModeLabelEl || !btnReturnShuffle) return;
+            if (listenMode === 'fixed') {
+                playlistModeLabelEl.textContent = listenLabel ? `Ordre · ${listenLabel}` : 'Ordre construit';
+                btnReturnShuffle.hidden = false;
+            } else {
+                playlistModeLabelEl.textContent = 'Cycle pondéré';
+                btnReturnShuffle.hidden = true;
+            }
         }
 
         function ensureUpcomingOrder() {
@@ -1040,6 +1131,9 @@
                 upcomingOrder = [];
                 ensureUpcomingOrder();
             } else {
+                if (listenMode === 'fixed') {
+                    fixedOrderShas = shasForTitles(fixedTitles);
+                }
                 playOrder = sequentialOrder();
                 upcomingOrder = [];
                 syncPlayPosToIndex(currentIndex);
@@ -1225,28 +1319,39 @@
             document.title = tracks[currentIndex]
                 ? `${titleKey(tracks[currentIndex])} — Ordre`
                 : 'Ordre — Brainsucked Society';
-            [...playlistEl.children].forEach((li, i) => li.classList.toggle('active', i === currentIndex));
+            const activeSha = tracks[currentIndex]?.sha;
+            [...playlistEl.children].forEach((li, i) => {
+                const sha = listenMode === 'fixed' ? playOrder[i] : tracks[i]?.sha;
+                li.classList.toggle('active', !!activeSha && sha === activeSha);
+            });
             updateProgressUi();
             updateMediaSession();
         }
 
         function renderPlaylist() {
             playlistEl.innerHTML = '';
-            tracks.forEach((track, i) => {
+            const items = listenMode === 'fixed'
+                ? playOrder.map(sha => {
+                    const index = resolvePlayIndex(sha);
+                    return { index, track: tracks[index] };
+                }).filter(item => item.track)
+                : tracks.map((track, index) => ({ index, track }));
+            items.forEach((item, displayIndex) => {
                 const li = document.createElement('li');
                 li.tabIndex = 0;
-                const durLabel = (Number.isFinite(track.duration) && track.duration > 0)
-                    ? formatTime(track.duration)
+                const durLabel = (Number.isFinite(item.track.duration) && item.track.duration > 0)
+                    ? formatTime(item.track.duration)
                     : '';
-                li.innerHTML = `<span class="num">${String(i + 1).padStart(2, '0')}</span><span>${titleKey(track)}</span><span class="dur">${durLabel}</span>`;
+                li.innerHTML = `<span class="num">${String(displayIndex + 1).padStart(2, '0')}</span><span>${titleKey(item.track)}</span><span class="dur">${durLabel}</span>`;
                 li.addEventListener('click', () => {
                     unlockHtmlPlayers();
-                    playTrack(i, 0);
+                    playTrack(item.index, 0);
                 });
-                li.addEventListener('pointerenter', () => scheduleWarm(i));
-                li.addEventListener('focus', () => scheduleWarm(i));
+                li.addEventListener('pointerenter', () => scheduleWarm(item.index));
+                li.addEventListener('focus', () => scheduleWarm(item.index));
                 playlistEl.appendChild(li);
             });
+            updatePlaylistModeUi();
         }
 
         async function loadDurationsMap() {
@@ -1493,6 +1598,9 @@
                     upcomingOrder = upcomingOrder.length ? remapOrderToPlaylist(upcomingOrder) : [];
                     ensureUpcomingOrder();
                 } else {
+                    if (listenMode === 'fixed') {
+                        fixedOrderShas = shasForTitles(fixedTitles);
+                    }
                     playOrder = sequentialOrder();
                     upcomingOrder = [];
                 }
@@ -1504,7 +1612,7 @@
                     invalidateAudioCaches();
                     await playTrack(currentIndex, offset);
                 } else if (isPlaying) {
-                    statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
+                    statusEl.textContent = playbackTrackLabel();
                     updateTransportUi();
                     if (USE_HTML_ENGINE && standbyPreloadAllowed && !activeStalled) {
                         preloadStandby(peekNextIndex());
@@ -1717,7 +1825,7 @@
             handoffDeferred = false;
             activeStalled = false;
             standbyPreloadAllowed = true;
-            statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
+            statusEl.textContent = playbackTrackLabel();
             updateTransportUi();
             noteTrackStarted(currentIndex);
             preloadStandby(peekNextIndex());
@@ -1821,7 +1929,7 @@
             isPlaying = true;
             activeStalled = false;
             standbyPreloadAllowed = true;
-            statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
+            statusEl.textContent = playbackTrackLabel();
             updateTransportUi();
             noteTrackStarted(currentIndex);
             syncing = true;
@@ -1971,7 +2079,7 @@
                 isPlaying = true;
                 activeStalled = false;
                 standbyPreloadAllowed = true;
-                statusEl.textContent = `Piste ${index + 1} / ${tracks.length}`;
+                statusEl.textContent = playbackTrackLabel();
                 updateTransportUi();
                 noteTrackStarted(index);
                 startProgressLoop();
@@ -2173,7 +2281,7 @@
                     pruneDecoded(currentIndex);
                     if (indexAtPlayOffset(1) >= 0) getDecoded(indexAtPlayOffset(1));
                     if (indexAtPlayOffset(2) >= 0) getDecoded(indexAtPlayOffset(2));
-                    statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
+                    statusEl.textContent = playbackTrackLabel();
                     updateTransportUi();
                     scheduleIdleWarm(currentIndex);
                     cleanupTimer = setTimeout(() => {
@@ -2221,7 +2329,7 @@
                 startedAtOffset = offset;
                 pauseOffset = offset;
                 isPlaying = true;
-                statusEl.textContent = `Piste ${index + 1} / ${tracks.length}`;
+                statusEl.textContent = playbackTrackLabel();
                 updateTransportUi();
                 noteTrackStarted(index);
                 startProgressLoop();
@@ -2299,7 +2407,7 @@
                     isPlaying = true;
                     activeStalled = false;
                     standbyPreloadAllowed = true;
-                    statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
+                    statusEl.textContent = playbackTrackLabel();
                     updateTransportUi();
                     startProgressLoop();
                     preloadStandby(peekNextIndex());
@@ -2444,7 +2552,7 @@
                     handoffDeferred = false;
                     activeStalled = false;
                     standbyPreloadAllowed = true;
-                    statusEl.textContent = `Piste ${currentIndex + 1} / ${tracks.length}`;
+                    statusEl.textContent = playbackTrackLabel();
                     updateTransportUi();
                     noteTrackStarted(currentIndex);
                     startProgressLoop();
@@ -2622,7 +2730,12 @@
         const builderScoreEl = document.getElementById('builderScore');
         const versionNameEl = document.getElementById('versionName');
         const versionListEl = document.getElementById('versionList');
+        const archivedVersionListEl = document.getElementById('archivedVersionList');
+        const archivedTitleEl = document.getElementById('archivedTitle');
         const versionStatusEl = document.getElementById('versionStatus');
+        const builderStatusEl = document.getElementById('builderStatus');
+        const playlistModeLabelEl = document.getElementById('playlistModeLabel');
+        const btnReturnShuffle = document.getElementById('btnReturnShuffle');
 
         function markNaturalAdvance() {
             naturalAdvancePending = true;
@@ -2748,8 +2861,10 @@
             let changed = false;
             const next = (versions || []).map(version => {
                 const titles = Array.isArray(version.titles) ? version.titles.map(titleKey) : [];
+                const archived = !!version.archived;
                 if (JSON.stringify(titles) !== JSON.stringify(version.titles || [])) changed = true;
-                return { ...version, titles };
+                if (archived !== !!version.archived) changed = true;
+                return { ...version, titles, archived };
             });
             return { versions: next, changed };
         }
@@ -3076,35 +3191,122 @@
             renderBuilder();
         }
 
-        function renderVersions() {
-            versionListEl.innerHTML = '';
-            if (!orderVersions.length) {
-                versionListEl.innerHTML = '<li><span></span><span>Aucune version enregistrée.</span><span></span></li>';
-                return;
-            }
-            orderVersions.forEach(version => {
-                const li = document.createElement('li');
-                const when = version.updatedAt || version.createdAt || '';
-                li.innerHTML = `<span></span><span>${version.name}<div class="link-score">${(version.titles || []).length} titres · ${when.slice(0, 16).replace('T', ' ')}</div></span>`;
-                const actions = document.createElement('div');
-                actions.className = 'builder-actions';
+        function versionMeta(version) {
+            const when = version.updatedAt || version.createdAt || '';
+            return `${(version.titles || []).length} titres · ${when.slice(0, 16).replace('T', ' ')}`;
+        }
+
+        function loadVersionIntoBuilder(version) {
+            draftTitles = completeOrderTitles(version.titles);
+            versionNameEl.value = version.name || '';
+            loadedVersionId = version.id || null;
+            renderBuilder();
+            setStatus(versionStatusEl, `Version « ${version.name} » chargée.`, 'ok');
+        }
+
+        function renderVersionItem(version, { archived = false } = {}) {
+            const li = document.createElement('li');
+            li.innerHTML = `<span></span><span>${version.name}<div class="link-score">${versionMeta(version)}</div></span>`;
+            const actions = document.createElement('div');
+            actions.className = 'builder-actions';
+            if (!archived) {
                 const load = document.createElement('button');
                 load.type = 'button';
                 load.textContent = 'Charger';
-                load.addEventListener('click', () => {
-                    draftTitles = (version.titles || []).map(titleKey).filter(t => albumTitles().includes(t));
-                    versionNameEl.value = version.name || '';
-                    renderBuilder();
-                    setStatus(versionStatusEl, `Version « ${version.name} » chargée.`, 'ok');
-                });
-                const del = document.createElement('button');
-                del.type = 'button';
-                del.textContent = 'Suppr.';
-                del.addEventListener('click', () => deleteVersion(version.id));
-                actions.append(load, del);
-                li.appendChild(actions);
-                versionListEl.appendChild(li);
+                load.addEventListener('click', () => loadVersionIntoBuilder(version));
+                const listen = document.createElement('button');
+                listen.type = 'button';
+                listen.textContent = 'Écouter';
+                listen.addEventListener('click', () => listenSavedVersion(version));
+                const rename = document.createElement('button');
+                rename.type = 'button';
+                rename.textContent = 'Renommer';
+                rename.addEventListener('click', () => renameVersion(version.id));
+                const archive = document.createElement('button');
+                archive.type = 'button';
+                archive.textContent = 'Archiver';
+                archive.addEventListener('click', () => archiveVersion(version.id));
+                actions.append(load, listen, rename, archive);
+            } else {
+                const restore = document.createElement('button');
+                restore.type = 'button';
+                restore.textContent = 'Restaurer';
+                restore.addEventListener('click', () => restoreVersion(version.id));
+                actions.append(restore);
+            }
+            li.appendChild(actions);
+            return li;
+        }
+
+        function renderVersions() {
+            const active = orderVersions.filter(version => !version.archived);
+            const archived = orderVersions.filter(version => version.archived);
+            versionListEl.innerHTML = '';
+            archivedVersionListEl.innerHTML = '';
+            if (!active.length) {
+                versionListEl.innerHTML = '<li><span></span><span>Aucune version enregistrée.</span><span></span></li>';
+            } else {
+                active.forEach(version => versionListEl.appendChild(renderVersionItem(version)));
+            }
+            archivedTitleEl.hidden = !archived.length;
+            archived.forEach(version => archivedVersionListEl.appendChild(renderVersionItem(version, { archived: true })));
+        }
+
+        async function persistVersions(message) {
+            await enqueuePersist(async () => {
+                versionsSha = await saveRepoJson(
+                    VERSIONS_PATH,
+                    versionsDocument(),
+                    versionsSha,
+                    message
+                );
             });
+        }
+
+        async function startFixedListen(titles, label) {
+            if (!ready) return;
+            const clean = completeOrderTitles(titles);
+            if (clean.length !== tracks.length) {
+                setStatus(builderStatusEl, 'L’ordre doit contenir tous les titres de l’album pour être écouté.', 'err');
+                return;
+            }
+            listenMode = 'fixed';
+            shuffleEnabled = false;
+            listenLabel = label || 'ordre construit';
+            fixedTitles = clean.slice();
+            fixedOrderShas = shasForTitles(fixedTitles);
+            playOrder = fixedOrderShas.slice();
+            upcomingOrder = [];
+            playPos = 0;
+            const startIndex = resolvePlayIndex(playOrder[0]);
+            if (startIndex >= 0) currentIndex = startIndex;
+            renderPlaylist();
+            setStatus(builderStatusEl, `Lecture de « ${listenLabel} ».`, 'ok');
+            statusEl.textContent = formatPlaylistStatus(`ordre « ${listenLabel} »`);
+            unlockHtmlPlayers();
+            playlistEl.scrollIntoView({ block: 'nearest' });
+            await playTrack(currentIndex, 0);
+        }
+
+        async function listenSavedVersion(version) {
+            loadVersionIntoBuilder(version);
+            await startFixedListen(version.titles, version.name);
+        }
+
+        async function returnToWeightedShuffle() {
+            if (!ready || listenMode !== 'fixed') return;
+            listenMode = 'shuffle';
+            shuffleEnabled = true;
+            listenLabel = '';
+            fixedTitles = [];
+            fixedOrderShas = [];
+            rebuildPlayOrders({ pinCurrent: true });
+            renderPlaylist();
+            statusEl.textContent = formatPlaylistStatus('shuffle pondéré');
+            setStatus(builderStatusEl, 'Retour au cycle pondéré.', 'ok');
+            updateTransportUi();
+            retargetStandbyAfterOrderChange();
+            if (USE_HTML_ENGINE && isPlaying) scheduleHandoffFromActive();
         }
 
         async function saveVersion() {
@@ -3118,30 +3320,41 @@
                 return;
             }
             const now = new Date().toISOString();
-            const existing = orderVersions.find(v => v.name === name);
-            if (existing) {
-                existing.titles = draftTitles.slice();
-                existing.updatedAt = now;
+            const loaded = loadedVersionId ? orderVersions.find(v => v.id === loadedVersionId) : null;
+            const sameName = orderVersions.find(v => v.name === name && v.id !== (loaded && loaded.id));
+            if (loaded && sameName) {
+                setStatus(versionStatusEl, 'Une autre version porte déjà ce nom.', 'err');
+                return;
+            }
+            if (loaded) {
+                loaded.name = name;
+                loaded.titles = draftTitles.slice();
+                loaded.updatedAt = now;
+                loaded.archived = false;
             } else {
-                orderVersions.push({
-                    id: `${Date.now()}`,
-                    name,
-                    createdAt: now,
-                    updatedAt: now,
-                    titles: draftTitles.slice()
-                });
+                const existing = orderVersions.find(v => v.name === name);
+                if (existing) {
+                    existing.titles = draftTitles.slice();
+                    existing.updatedAt = now;
+                    existing.archived = false;
+                    loadedVersionId = existing.id;
+                } else {
+                    const created = {
+                        id: `${Date.now()}`,
+                        name,
+                        createdAt: now,
+                        updatedAt: now,
+                        titles: draftTitles.slice(),
+                        archived: false
+                    };
+                    orderVersions.push(created);
+                    loadedVersionId = created.id;
+                }
             }
             renderVersions();
             setStatus(versionStatusEl, 'Enregistrement de la version…');
             try {
-                await enqueuePersist(async () => {
-                    versionsSha = await saveRepoJson(
-                        VERSIONS_PATH,
-                        versionsDocument(),
-                        versionsSha,
-                        `Version d’ordre : ${name}`
-                    );
-                });
+                await persistVersions(`Version d’ordre : ${name}`);
                 setStatus(versionStatusEl, `Version « ${name} » enregistrée.`, 'ok');
             } catch (e) {
                 console.error(e);
@@ -3149,22 +3362,66 @@
             }
         }
 
-        async function deleteVersion(id) {
+        async function renameVersion(id) {
             const version = orderVersions.find(v => v.id === id);
-            if (!version) return;
-            orderVersions = orderVersions.filter(v => v.id !== id);
+            if (!version || version.archived) return;
+            const next = window.prompt('Nouveau nom de la version', version.name || '');
+            if (next == null) return;
+            const name = next.trim();
+            if (!name) {
+                setStatus(versionStatusEl, 'Donne un nom à la version.', 'err');
+                return;
+            }
+            if (orderVersions.some(v => v.id !== id && v.name === name)) {
+                setStatus(versionStatusEl, 'Une autre version porte déjà ce nom.', 'err');
+                return;
+            }
+            const previous = version.name;
+            version.name = name;
+            version.updatedAt = new Date().toISOString();
+            if (loadedVersionId === id) versionNameEl.value = name;
+            if (listenMode === 'fixed' && listenLabel === previous) {
+                listenLabel = name;
+                updatePlaylistModeUi();
+            }
             renderVersions();
-            setStatus(versionStatusEl, 'Suppression…');
+            setStatus(versionStatusEl, 'Renommage…');
             try {
-                await enqueuePersist(async () => {
-                    versionsSha = await saveRepoJson(
-                        VERSIONS_PATH,
-                        versionsDocument(),
-                        versionsSha,
-                        `Suppression version d’ordre : ${version.name}`
-                    );
-                });
-                setStatus(versionStatusEl, `Version « ${version.name} » supprimée.`, 'ok');
+                await persistVersions(`Renommage version d’ordre : ${previous} → ${name}`);
+                setStatus(versionStatusEl, `Version renommée en « ${name} ».`, 'ok');
+            } catch (e) {
+                console.error(e);
+                setStatus(versionStatusEl, explainSaveError(e), 'err');
+            }
+        }
+
+        async function archiveVersion(id) {
+            const version = orderVersions.find(v => v.id === id);
+            if (!version || version.archived) return;
+            version.archived = true;
+            version.archivedAt = new Date().toISOString();
+            version.updatedAt = version.archivedAt;
+            renderVersions();
+            setStatus(versionStatusEl, 'Archivage…');
+            try {
+                await persistVersions(`Archivage version d’ordre : ${version.name}`);
+                setStatus(versionStatusEl, `Version « ${version.name} » archivée.`, 'ok');
+            } catch (e) {
+                console.error(e);
+                setStatus(versionStatusEl, explainSaveError(e), 'err');
+            }
+        }
+
+        async function restoreVersion(id) {
+            const version = orderVersions.find(v => v.id === id);
+            if (!version || !version.archived) return;
+            version.archived = false;
+            version.updatedAt = new Date().toISOString();
+            renderVersions();
+            setStatus(versionStatusEl, 'Restauration…');
+            try {
+                await persistVersions(`Restauration version d’ordre : ${version.name}`);
+                setStatus(versionStatusEl, `Version « ${version.name} » restaurée.`, 'ok');
             } catch (e) {
                 console.error(e);
                 setStatus(versionStatusEl, explainSaveError(e), 'err');
@@ -3190,10 +3447,16 @@
             statsFilterEl.addEventListener('change', renderStatsTable);
             statsSortEl.addEventListener('change', renderStatsTable);
             document.getElementById('btnSuggest').addEventListener('click', suggestOrder);
+            document.getElementById('btnListenDraft').addEventListener('click', () => {
+                const label = (versionNameEl.value || '').trim() || 'ordre construit';
+                startFixedListen(draftTitles, label);
+            });
             document.getElementById('btnClearDraft').addEventListener('click', () => {
                 draftTitles = [];
+                loadedVersionId = null;
                 renderBuilder();
             });
+            btnReturnShuffle.addEventListener('click', () => returnToWeightedShuffle());
             document.getElementById('btnSaveVersion').addEventListener('click', saveVersion);
             btnValidateScore.addEventListener('click', () => submitRating(selectedScore));
             renderRatingUi();
