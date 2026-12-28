@@ -102,10 +102,12 @@
         .score-scale {
             display: grid;
             grid-template-columns: repeat(11, minmax(0, 1fr));
-            gap: 4px;
-            margin-bottom: 10px;
+            gap: 7px;
+            margin: 6px 0 12px;
+            padding: 4px 2px;
         }
         .score-scale button {
+            position: relative;
             height: 36px;
             border: 2px solid transparent;
             border-radius: 6px;
@@ -128,26 +130,24 @@
         .score-scale button[data-score="10"] { background: #2e7d32; color: #fff; }
         .score-scale button.selected {
             border-color: #fff;
-            box-shadow: 0 0 0 2px rgba(255,255,255,0.25);
+            box-shadow: 0 0 0 2px #111, 0 0 0 4px #fff;
             transform: translateY(-1px);
+            z-index: 1;
         }
         .score-scale button:disabled {
             opacity: 0.35;
             cursor: not-allowed;
             transform: none;
         }
+        .score-scale button.selected:disabled {
+            opacity: 1;
+        }
         .score-validate-row {
             display: flex;
             align-items: center;
-            justify-content: space-between;
+            justify-content: flex-end;
             gap: 10px;
-        }
-        .score-value {
-            min-width: 1.4em;
-            color: var(--text);
-            font-size: 1rem;
-            font-weight: 700;
-            font-variant-numeric: tabular-nums;
+            margin-top: 6px;
         }
         #btnValidateScore {
             background: var(--accent);
@@ -560,10 +560,8 @@
             <p class="pair-label" id="pairLabel">Lance une lecture. La note s’ouvre après une fin naturelle de piste.</p>
             <div class="score-scale" id="scoreScale" role="radiogroup" aria-label="Note de 0 à 10"></div>
             <div class="score-validate-row">
-                <span class="score-value" id="scoreValue">5</span>
                 <button type="button" id="btnValidateScore" disabled>Valider</button>
             </div>
-            <p class="hint" id="ratingHint">0 = enchaînement faible · 10 = enchaînement idéal. Un skip ne compte pas.</p>
             <p class="save-status" id="saveStatus"></p>
         </div>
 
@@ -2609,7 +2607,6 @@
         const VERSIONS_PATH = 'order-versions.json';
         const pairLabelEl = document.getElementById('pairLabel');
         const scoreScaleEl = document.getElementById('scoreScale');
-        const scoreValueEl = document.getElementById('scoreValue');
         const btnValidateScore = document.getElementById('btnValidateScore');
         let ratingPairKey = '';
         let selectedScore = 5;
@@ -2869,7 +2866,6 @@
                 btn.setAttribute('aria-checked', selected ? 'true' : 'false');
                 btn.disabled = !canRate;
             });
-            scoreValueEl.textContent = String(selectedScore);
             btnValidateScore.disabled = !canRate;
         }
 
