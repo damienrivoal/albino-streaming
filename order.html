@@ -742,6 +742,11 @@
         let playOrder = [];
         let playPos = 0;
         let upcomingOrder = [];
+        let explorationNextSha = null;
+        let explorationFromSha = null;
+        let explorationCurrentSha = null;
+        let explorationHistory = [];
+        let explorationGoingBack = false;
         let isPlaying = false;
         let pauseOffset = 0;
         let playGeneration = 0;
@@ -1138,10 +1143,53 @@
                 : 'Privilégier les enchaînements non notés, puis les moins votés';
         }
 
+        function inExplorationPlayback() {
+            return !!(explorationEnabled && shuffleEnabled && listenMode !== 'fixed');
+        }
+
+        function chooseExplorationNext(fromSha) {
+            const fromTitle = titleOfSha(fromSha);
+            const pool = albumShas().filter(sha => sha !== fromSha);
+            return explorationPickSha(pool, fromTitle);
+        }
+
+        function ensureExplorationNext(fromSha = null) {
+            fromSha = fromSha || explorationCurrentSha || tracks[currentIndex]?.sha;
+            if (!fromSha) {
+                explorationNextSha = null;
+                explorationFromSha = null;
+                return;
+            }
+            const stillValid = explorationFromSha === fromSha &&
+                explorationNextSha &&
+                explorationNextSha !== fromSha &&
+                albumShas().includes(explorationNextSha);
+            if (stillValid) return;
+            explorationFromSha = fromSha;
+            explorationNextSha = chooseExplorationNext(fromSha);
+        }
+
+        function syncExplorationToIndex(index) {
+            if (!inExplorationPlayback()) return;
+            const sha = tracks[index]?.sha;
+            if (!sha) return;
+            if (explorationCurrentSha && explorationCurrentSha !== sha && !explorationGoingBack) {
+                explorationHistory.push(explorationCurrentSha);
+            }
+            explorationGoingBack = false;
+            explorationCurrentSha = sha;
+            if (explorationFromSha !== sha) {
+                explorationFromSha = null;
+                explorationNextSha = null;
+            }
+            ensureExplorationNext();
+        }
+
         function refreshExplorationOrders() {
-            if (!ready || listenMode === 'fixed' || !explorationEnabled) return;
-            upcomingOrder = [];
-            ensureUpcomingOrder();
+            if (!ready || !inExplorationPlayback()) return;
+            explorationFromSha = null;
+            explorationNextSha = null;
+            ensureExplorationNext();
             retargetStandbyAfterOrderChange();
         }
 
@@ -1151,7 +1199,12 @@
             updateExplorationUi();
             if (!ready) return;
             if (listenMode !== 'fixed') {
-                rebuildPlayOrders({ pinCurrent: true });
+                explorationHistory = [];
+                explorationCurrentSha = tracks[currentIndex]?.sha || null;
+                explorationFromSha = null;
+                explorationNextSha = null;
+                if (!explorationEnabled) rebuildPlayOrders({ pinCurrent: true });
+                else ensureExplorationNext();
                 renderPlaylist();
                 statusEl.textContent = formatPlaylistStatus(cycleModeLabel());
                 updateTransportUi();
@@ -1188,6 +1241,10 @@
         }
 
         function syncPlayPosToIndex(index) {
+            if (inExplorationPlayback()) {
+                syncExplorationToIndex(index);
+                return;
+            }
             const sha = tracks[index]?.sha;
             if (!sha || !playOrder.length) {
                 playPos = 0;
@@ -1198,6 +1255,7 @@
         }
 
         function advancePlayCursor() {
+            if (inExplorationPlayback()) return;
             if (playPos + 1 < playOrder.length) {
                 playPos += 1;
                 return;
@@ -1255,10 +1313,18 @@
         }
 
         function peekNextIndex() {
+            if (inExplorationPlayback()) {
+                ensureExplorationNext();
+                return resolvePlayIndex(explorationNextSha);
+            }
             return indexAtPlayOffset(1);
         }
 
         function peekPrevIndex() {
+            if (inExplorationPlayback()) {
+                const prevSha = explorationHistory[explorationHistory.length - 1];
+                return resolvePlayIndex(prevSha);
+            }
             return indexAtPlayOffset(-1);
         }
 
@@ -1919,6 +1985,7 @@
             swapPlayers();
             currentIndex = nextIndex;
             advancePlayCursor();
+            syncPlayPosToIndex(currentIndex);
             pauseOffset = 0;
             handoffArmed = false;
             handoffDeferred = false;
@@ -2372,14 +2439,14 @@
                     pendingNextSource = pendingNextGain = null;
                     currentIndex = nextIndex;
                     advancePlayCursor();
+                    syncPlayPosToIndex(currentIndex);
                     startedAtCtx = fadeStart;
                     startedAtOffset = 0;
                     pauseOffset = 0;
                     markNaturalAdvance();
                     noteTrackStarted(currentIndex);
                     pruneDecoded(currentIndex);
-                    if (indexAtPlayOffset(1) >= 0) getDecoded(indexAtPlayOffset(1));
-                    if (indexAtPlayOffset(2) >= 0) getDecoded(indexAtPlayOffset(2));
+                    if (peekNextIndex() >= 0) getDecoded(peekNextIndex());
                     statusEl.textContent = playbackTrackLabel();
                     updateTransportUi();
                     scheduleIdleWarm(currentIndex);
@@ -2526,6 +2593,10 @@
                 if (USE_HTML_ENGINE) await seekTo(0);
                 else await playTrack(currentIndex, 0);
                 return;
+            }
+            if (inExplorationPlayback()) {
+                explorationHistory.pop();
+                explorationGoingBack = true;
             }
             await playTrack(prevIndex, 0);
         }
@@ -3405,6 +3476,11 @@
             fixedTitles = [];
             fixedOrderShas = [];
             rebuildPlayOrders({ pinCurrent: true });
+            explorationHistory = [];
+            explorationCurrentSha = tracks[currentIndex]?.sha || null;
+            explorationFromSha = null;
+            explorationNextSha = null;
+            if (explorationEnabled) ensureExplorationNext();
             renderPlaylist();
             statusEl.textContent = formatPlaylistStatus(cycleModeLabel());
             setStatus(builderStatusEl, explorationEnabled ? 'Retour à l’exploration.' : 'Retour au cycle pondéré.', 'ok');
@@ -3592,6 +3668,8 @@
                 try { explorationEnabled = localStorage.getItem('order-exploration') === '1'; } catch (_) { explorationEnabled = false; }
                 updateExplorationUi();
                 rebuildPlayOrders({ randomStart: true });
+                explorationCurrentSha = tracks[currentIndex]?.sha || null;
+                if (explorationEnabled) ensureExplorationNext();
                 ready = true;
                 setupMediaSessionHandlers();
                 renderPlaylist();
