@@ -248,8 +248,14 @@
             justify-content: space-between;
             gap: 8px;
             margin: 0 0 8px;
+            flex-wrap: wrap;
         }
         .playlist-head .playlist-label { margin: 0; }
+        .playlist-head-actions {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
         .playlist-head button {
             background: #2a2a2a;
             color: var(--text);
@@ -258,6 +264,11 @@
             padding: 6px 8px;
             font-size: 12px;
             cursor: pointer;
+        }
+        #btnExploration[aria-pressed="true"] {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: #fff;
         }
         .version-section-title {
             margin: 12px 0 6px;
@@ -596,7 +607,10 @@
 
         <div class="playlist-head">
             <p class="playlist-label" id="playlistModeLabel">Cycle pondéré</p>
-            <button type="button" id="btnReturnShuffle" hidden>Cycle pondéré</button>
+            <div class="playlist-head-actions">
+                <button type="button" id="btnExploration" aria-pressed="false">Exploration</button>
+                <button type="button" id="btnReturnShuffle" hidden>Cycle pondéré</button>
+            </div>
         </div>
         <ul id="playlist"></ul>
         </div>
@@ -708,6 +722,7 @@
 
         let currentIndex = 0;
         let shuffleEnabled = true;
+        let explorationEnabled = false;
         let scorePairs = {};
         let scoresSha = null;
         let orderVersions = [];
@@ -940,8 +955,50 @@
             return Math.max(0, avg) + 1;
         }
 
+        function outgoingVoteCount(title) {
+            let total = 0;
+            for (const to of albumTitles()) {
+                if (to === title) continue;
+                total += votesFor(title, to).length;
+            }
+            return total;
+        }
+
+        function explorationPickSha(shas, fromTitle) {
+            if (!shas.length) return null;
+            if (!fromTitle) {
+                let bestVotes = Infinity;
+                const best = [];
+                for (const sha of shas) {
+                    const votes = outgoingVoteCount(titleOfSha(sha));
+                    if (votes < bestVotes) {
+                        bestVotes = votes;
+                        best.length = 0;
+                        best.push(sha);
+                    } else if (votes === bestVotes) {
+                        best.push(sha);
+                    }
+                }
+                return best[Math.floor(Math.random() * best.length)];
+            }
+            let bestVotes = Infinity;
+            const best = [];
+            for (const sha of shas) {
+                const votes = votesFor(fromTitle, titleOfSha(sha)).length;
+                if (votes < bestVotes) {
+                    bestVotes = votes;
+                    best.length = 0;
+                    best.push(sha);
+                } else if (votes === bestVotes) {
+                    best.push(sha);
+                }
+            }
+            return best[Math.floor(Math.random() * best.length)];
+        }
+
         function weightedPickSha(shas, fromTitle) {
             if (!shas.length) return null;
+            if (explorationEnabled) return explorationPickSha(shas, fromTitle);
             if (!fromTitle) return shas[Math.floor(Math.random() * shas.length)];
             const weights = shas.map(sha => transitionWeight(fromTitle, titleOfSha(sha)));
             const total = weights.reduce((acc, w) => acc + w, 0);
@@ -952,6 +1009,10 @@
                 if (ticket <= 0) return shas[i];
             }
             return shas[shas.length - 1];
+        }
+
+        function cycleModeLabel() {
+            return explorationEnabled ? 'exploration' : 'shuffle pondéré';
         }
 
         function shuffleInPlace(list) {
@@ -1059,8 +1120,42 @@
                 playlistModeLabelEl.textContent = listenLabel ? `Ordre · ${listenLabel}` : 'Ordre construit';
                 btnReturnShuffle.hidden = false;
             } else {
-                playlistModeLabelEl.textContent = 'Cycle pondéré';
+                playlistModeLabelEl.textContent = explorationEnabled ? 'Exploration' : 'Cycle pondéré';
                 btnReturnShuffle.hidden = true;
+            }
+            updateExplorationUi();
+        }
+
+        function updateExplorationUi() {
+            const btn = document.getElementById('btnExploration');
+            if (!btn) return;
+            btn.setAttribute('aria-pressed', explorationEnabled ? 'true' : 'false');
+            btn.title = explorationEnabled
+                ? 'Exploration active : enchaînements non notés, puis les moins votés'
+                : 'Privilégier les enchaînements non notés, puis les moins votés';
+        }
+
+        function refreshExplorationOrders() {
+            if (!ready || listenMode === 'fixed' || !explorationEnabled) return;
+            upcomingOrder = [];
+            ensureUpcomingOrder();
+            retargetStandbyAfterOrderChange();
+        }
+
+        function toggleExploration() {
+            explorationEnabled = !explorationEnabled;
+            try { localStorage.setItem('order-exploration', explorationEnabled ? '1' : '0'); } catch (_) {}
+            updateExplorationUi();
+            if (!ready) return;
+            if (listenMode !== 'fixed') {
+                rebuildPlayOrders({ pinCurrent: true });
+                renderPlaylist();
+                statusEl.textContent = formatPlaylistStatus(cycleModeLabel());
+                updateTransportUi();
+                retargetStandbyAfterOrderChange();
+                if (USE_HTML_ENGINE && isPlaying) scheduleHandoffFromActive();
+            } else {
+                updatePlaylistModeUi();
             }
         }
 
@@ -3005,6 +3100,7 @@
                     );
                 });
                 setStatus(saveStatusEl, `Note ${score} enregistrée pour ${from} → ${to}.`, 'ok');
+                refreshExplorationOrders();
             } catch (e) {
                 console.error(e);
                 setStatus(saveStatusEl, explainSaveError(e), 'err');
@@ -3306,8 +3402,8 @@
             fixedOrderShas = [];
             rebuildPlayOrders({ pinCurrent: true });
             renderPlaylist();
-            statusEl.textContent = formatPlaylistStatus('shuffle pondéré');
-            setStatus(builderStatusEl, 'Retour au cycle pondéré.', 'ok');
+            statusEl.textContent = formatPlaylistStatus(cycleModeLabel());
+            setStatus(builderStatusEl, explorationEnabled ? 'Retour à l’exploration.' : 'Retour au cycle pondéré.', 'ok');
             updateTransportUi();
             retargetStandbyAfterOrderChange();
             if (USE_HTML_ENGINE && isPlaying) scheduleHandoffFromActive();
@@ -3461,6 +3557,7 @@
                 renderBuilder();
             });
             btnReturnShuffle.addEventListener('click', () => returnToWeightedShuffle());
+            document.getElementById('btnExploration').addEventListener('click', toggleExploration);
             document.getElementById('btnSaveVersion').addEventListener('click', saveVersion);
             btnValidateScore.addEventListener('click', () => submitRating(selectedScore));
             renderRatingUi();
@@ -3487,12 +3584,14 @@
                 await loadTrackList();
                 await loadOrderData();
                 shuffleEnabled = true;
+                try { explorationEnabled = localStorage.getItem('order-exploration') === '1'; } catch (_) { explorationEnabled = false; }
+                updateExplorationUi();
                 rebuildPlayOrders({ randomStart: true });
                 ready = true;
                 setupMediaSessionHandlers();
                 renderPlaylist();
                 renderOrderTools();
-                statusEl.textContent = formatPlaylistStatus('shuffle pondéré');
+                statusEl.textContent = formatPlaylistStatus(cycleModeLabel());
                 btnPlayPause.disabled = false;
                 btnPrev.disabled = false;
                 btnNext.disabled = peekNextIndex() < 0;
