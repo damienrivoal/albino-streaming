@@ -2951,7 +2951,7 @@
             if (hasPair) {
                 const rec = pairRecord(rateablePair.from, rateablePair.to);
                 pairLabelEl.textContent = `${rateablePair.from} → ${rateablePair.to}` +
-                    (rec.votes ? ` · moyenne ${formatAvg(rec.avg)} (${rec.votes} vote${rec.votes > 1 ? 's' : ''})` : ' · pas encore noté');
+                    ` · ${rec.votes} vote${rec.votes > 1 ? 's' : ''}`;
             } else {
                 pairLabelEl.textContent = 'La note s’ouvre seulement après une fin naturelle de la piste précédente.';
             }
