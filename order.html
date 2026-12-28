@@ -406,6 +406,15 @@
         .controls #btnShuffle[aria-pressed="true"]:hover:not(:disabled) {
             background: var(--accent-hover);
         }
+        .controls #btnJumpEnd {
+            width: auto;
+            min-width: 52px;
+            padding: 0 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.02em;
+        }
         .playlist-label {
             font-size: 12px;
             text-transform: uppercase;
@@ -548,6 +557,7 @@
                 <button type="button" id="btnNext" title="Suivant" aria-label="Suivant" disabled>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 6H18v12h-2.5V6zM6 18l8.5-6L6 6v12z"/></svg>
                 </button>
+                <button type="button" id="btnJumpEnd" title="Aller à 20 secondes de la fin" aria-label="Aller à 20 secondes de la fin" disabled>−20s</button>
             </div>
         </div>
 
@@ -745,6 +755,7 @@
         const btnPrev = document.getElementById('btnPrev');
         const btnPlayPause = document.getElementById('btnPlayPause');
         const btnNext = document.getElementById('btnNext');
+        const btnJumpEnd = document.getElementById('btnJumpEnd');
         const playlistEl = document.getElementById('playlist');
         const deployStampEl = document.getElementById('deployStamp');
 
@@ -866,7 +877,11 @@
 
         function titleKey(trackOrName) {
             const raw = typeof trackOrName === 'string' ? trackOrName : (trackOrName && trackOrName.name) || '';
-            return raw.replace(/^\d{3} - /, '');
+            return raw
+                .replace(/^\d{3} - /, '')
+                .replace(/\s*\(\s*Suno\s*\)/gi, '')
+                .replace(/\s+/g, ' ')
+                .trim();
         }
 
         function titleOfSha(sha) {
@@ -1206,6 +1221,7 @@
             btnPlayPause.setAttribute('aria-label', isPlaying ? 'Pause' : 'Lecture');
             btnPrev.disabled = !ready;
             btnNext.disabled = !ready || peekNextIndex() < 0;
+            btnJumpEnd.disabled = !ready || !(currentDuration() > 0);
             btnShuffle.disabled = !ready;
             btnShuffle.setAttribute('aria-pressed', shuffleEnabled ? 'true' : 'false');
             btnShuffle.title = shuffleEnabled ? 'Désactiver la lecture aléatoire' : 'Lecture aléatoire';
@@ -2353,6 +2369,16 @@
             if (USE_HTML_ENGINE && isPlaying) scheduleHandoffFromActive();
         }
 
+        async function jumpNearEnd() {
+            if (!ready) return;
+            unlockHtmlPlayers();
+            const dur = currentDuration();
+            if (!(dur > 0)) return;
+            const target = Math.max(0, dur - 20);
+            if (currentOffset() < target) await seekTo(target);
+            if (!isPlaying) await togglePlayPause();
+        }
+
         async function seekTo(offset) {
             pauseOffset = offset;
             if (USE_HTML_ENGINE) {
@@ -2704,15 +2730,74 @@
             return { version: 1, versions: orderVersions };
         }
 
+        function migrateScorePairs(pairs) {
+            const next = {};
+            let changed = false;
+            for (const [from, dests] of Object.entries(pairs || {})) {
+                const fromKey = titleKey(from);
+                if (!fromKey) continue;
+                if (fromKey !== from) changed = true;
+                if (!next[fromKey]) next[fromKey] = {};
+                for (const [to, votes] of Object.entries(dests || {})) {
+                    const toKey = titleKey(to);
+                    if (!toKey || !Array.isArray(votes) || !votes.length) continue;
+                    if (toKey !== to) changed = true;
+                    if (!next[fromKey][toKey]) next[fromKey][toKey] = [];
+                    const before = next[fromKey][toKey].length;
+                    next[fromKey][toKey].push(...votes);
+                    if (before) changed = true;
+                }
+            }
+            return { pairs: next, changed };
+        }
+
+        function migrateVersions(versions) {
+            let changed = false;
+            const next = (versions || []).map(version => {
+                const titles = Array.isArray(version.titles) ? version.titles.map(titleKey) : [];
+                if (JSON.stringify(titles) !== JSON.stringify(version.titles || [])) changed = true;
+                return { ...version, titles };
+            });
+            return { versions: next, changed };
+        }
+
         async function loadOrderData() {
             const scores = await loadRepoJson(SCORES_PATH, { version: 1, pairs: {} });
-            scorePairs = (scores.data && scores.data.pairs && typeof scores.data.pairs === 'object')
+            const rawPairs = (scores.data && scores.data.pairs && typeof scores.data.pairs === 'object')
                 ? scores.data.pairs
                 : {};
+            const migratedScores = migrateScorePairs(rawPairs);
+            scorePairs = migratedScores.pairs;
             scoresSha = scores.sha;
             const versions = await loadRepoJson(VERSIONS_PATH, { version: 1, versions: [] });
-            orderVersions = Array.isArray(versions.data?.versions) ? versions.data.versions : [];
+            const rawVersions = Array.isArray(versions.data?.versions) ? versions.data.versions : [];
+            const migratedVersions = migrateVersions(rawVersions);
+            orderVersions = migratedVersions.versions;
             versionsSha = versions.sha;
+            if (migratedScores.changed && scores.sha) {
+                try {
+                    scoresSha = await saveRepoJson(
+                        SCORES_PATH,
+                        scoresDocument(),
+                        scoresSha,
+                        'Normalise les titres en ignorant (Suno)'
+                    );
+                } catch (e) {
+                    console.warn('migrate scores', e);
+                }
+            }
+            if (migratedVersions.changed && versions.sha) {
+                try {
+                    versionsSha = await saveRepoJson(
+                        VERSIONS_PATH,
+                        versionsDocument(),
+                        versionsSha,
+                        'Normalise les titres des versions en ignorant (Suno)'
+                    );
+                } catch (e) {
+                    console.warn('migrate versions', e);
+                }
+            }
         }
 
         function albumTitles() {
@@ -2992,7 +3077,7 @@
                 load.type = 'button';
                 load.textContent = 'Charger';
                 load.addEventListener('click', () => {
-                    draftTitles = (version.titles || []).filter(t => albumTitles().includes(t));
+                    draftTitles = (version.titles || []).map(titleKey).filter(t => albumTitles().includes(t));
                     versionNameEl.value = version.name || '';
                     renderBuilder();
                     setStatus(versionStatusEl, `Version « ${version.name} » chargée.`, 'ok');
@@ -3113,7 +3198,8 @@
         btnPlayPause.addEventListener('click', () => togglePlayPause());
         btnPrev.addEventListener('click', () => playPrev());
         btnNext.addEventListener('click', () => playNext());
-        [btnPlayPause, btnPrev, btnNext].forEach(clearButtonFocus);
+        btnJumpEnd.addEventListener('click', () => jumpNearEnd());
+        [btnPlayPause, btnPrev, btnNext, btnJumpEnd].forEach(clearButtonFocus);
         bindOrderUi();
 
         (async function init() {
@@ -3131,6 +3217,7 @@
                 btnPlayPause.disabled = false;
                 btnPrev.disabled = false;
                 btnNext.disabled = peekNextIndex() < 0;
+                btnJumpEnd.disabled = true;
                 trackTitleEl.textContent = titleKey(tracks[currentIndex] || tracks[0]);
                 updateTransportUi();
                 scheduleIdleWarm(currentIndex);
