@@ -435,7 +435,8 @@
         .controls #btnShuffle[aria-pressed="true"]:hover:not(:disabled) {
             background: var(--accent-hover);
         }
-        .controls #btnJumpEnd {
+        .controls #btnJumpEnd,
+        .controls #btnJumpNearEnd {
             width: auto;
             min-width: 52px;
             padding: 0 10px;
@@ -535,7 +536,7 @@
                 min-height: 0;
                 margin-bottom: 12px;
             }
-            .controls { margin-bottom: 4px; gap: 18px; }
+            .controls { margin-bottom: 4px; gap: 10px; }
             .playlist-label {
                 padding: 0 14px;
                 margin-bottom: 4px;
@@ -592,6 +593,7 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 6H18v12h-2.5V6zM6 18l8.5-6L6 6v12z"/></svg>
                 </button>
                 <button type="button" id="btnJumpEnd" title="Aller à 20 secondes de la fin" aria-label="Aller à 20 secondes de la fin" disabled>−20s</button>
+                <button type="button" id="btnJumpNearEnd" title="Aller à 10 secondes de la fin" aria-label="Aller à 10 secondes de la fin" disabled>−10s</button>
             </div>
         </div>
 
@@ -803,6 +805,7 @@
         const btnPlayPause = document.getElementById('btnPlayPause');
         const btnNext = document.getElementById('btnNext');
         const btnJumpEnd = document.getElementById('btnJumpEnd');
+        const btnJumpNearEnd = document.getElementById('btnJumpNearEnd');
         const playlistEl = document.getElementById('playlist');
         const deployStampEl = document.getElementById('deployStamp');
 
@@ -1402,6 +1405,7 @@
             btnPrev.disabled = !ready;
             btnNext.disabled = !ready || peekNextIndex() < 0;
             btnJumpEnd.disabled = !ready || !(currentDuration() > 0);
+            btnJumpNearEnd.disabled = !ready || !(currentDuration() > 0);
             btnShuffle.disabled = !ready;
             btnShuffle.setAttribute('aria-pressed', shuffleEnabled ? 'true' : 'false');
             btnShuffle.title = shuffleEnabled ? 'Désactiver la lecture aléatoire' : 'Lecture aléatoire';
@@ -2563,12 +2567,12 @@
             if (USE_HTML_ENGINE && isPlaying) scheduleHandoffFromActive();
         }
 
-        async function jumpNearEnd() {
+        async function jumpNearEnd(secondsBeforeEnd = 20) {
             if (!ready) return;
             unlockHtmlPlayers();
             const dur = currentDuration();
             if (!(dur > 0)) return;
-            const target = Math.max(0, dur - 20);
+            const target = Math.max(0, dur - secondsBeforeEnd);
             if (currentOffset() < target) await seekTo(target);
             if (!isPlaying) await togglePlayPause();
         }
@@ -3574,8 +3578,9 @@
         btnPlayPause.addEventListener('click', () => togglePlayPause());
         btnPrev.addEventListener('click', () => playPrev());
         btnNext.addEventListener('click', () => playNext());
-        btnJumpEnd.addEventListener('click', () => jumpNearEnd());
-        [btnPlayPause, btnPrev, btnNext, btnJumpEnd].forEach(clearButtonFocus);
+        btnJumpEnd.addEventListener('click', () => jumpNearEnd(20));
+        btnJumpNearEnd.addEventListener('click', () => jumpNearEnd(10));
+        [btnPlayPause, btnPrev, btnNext, btnJumpEnd, btnJumpNearEnd].forEach(clearButtonFocus);
         bindOrderUi();
 
         (async function init() {
@@ -3596,6 +3601,7 @@
                 btnPrev.disabled = false;
                 btnNext.disabled = peekNextIndex() < 0;
                 btnJumpEnd.disabled = true;
+                btnJumpNearEnd.disabled = true;
                 trackTitleEl.textContent = titleKey(tracks[currentIndex] || tracks[0]);
                 updateTransportUi();
                 scheduleIdleWarm(currentIndex);
