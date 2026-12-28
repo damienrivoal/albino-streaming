@@ -3128,11 +3128,18 @@
             renderBuilder();
         }
 
+        const SUGGEST_UNRATED_SCORE = 5;
+        const SUGGEST_NEAR_BEST_MARGIN = 2;
+
+        function suggestionScore(fromTitle, toTitle) {
+            const avg = averageFor(fromTitle, toTitle);
+            return avg == null ? SUGGEST_UNRATED_SCORE : avg;
+        }
+
         function pathKnownScore(titles) {
             let score = 0;
             for (let i = 1; i < titles.length; i++) {
-                const avg = averageFor(titles[i - 1], titles[i]);
-                score += avg == null ? 0 : avg;
+                score += suggestionScore(titles[i - 1], titles[i]);
             }
             return score;
         }
@@ -3160,8 +3167,7 @@
 
         function suggestOrder() {
             const titles = albumTitles();
-            let best = titles.slice();
-            let bestScore = -1;
+            const candidates = [];
             for (const start of titles) {
                 const unused = new Set(titles);
                 unused.delete(start);
@@ -3170,8 +3176,7 @@
                     let pick = null;
                     let pickScore = -1;
                     for (const title of unused) {
-                        const avg = averageFor(path[path.length - 1], title);
-                        const value = avg == null ? 0 : avg;
+                        const value = suggestionScore(path[path.length - 1], title);
                         if (value > pickScore) {
                             pickScore = value;
                             pick = title;
@@ -3181,13 +3186,12 @@
                     unused.delete(pick);
                 }
                 const improved = improvePath(path);
-                const score = pathKnownScore(improved);
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = improved;
-                }
+                candidates.push({ path: improved, score: pathKnownScore(improved) });
             }
-            draftTitles = best;
+            const bestScore = candidates.reduce((max, item) => Math.max(max, item.score), -1);
+            const nearBest = candidates.filter(item => item.score >= bestScore - SUGGEST_NEAR_BEST_MARGIN);
+            const chosen = nearBest[Math.floor(Math.random() * nearBest.length)] || candidates[0];
+            draftTitles = chosen.path.slice();
             renderBuilder();
         }
 
