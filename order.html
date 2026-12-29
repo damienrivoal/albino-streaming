@@ -142,6 +142,17 @@
         .score-scale button.selected:disabled {
             opacity: 1;
         }
+        .score-hint {
+            margin: -4px 0 10px;
+            min-height: 1.4em;
+            color: var(--text);
+            font-size: 13px;
+            line-height: 1.4;
+            text-align: center;
+        }
+        .score-hint[hidden] {
+            display: none;
+        }
         .score-validate-row {
             display: flex;
             align-items: center;
@@ -601,6 +612,7 @@
             <h2>Note d’enchaînement</h2>
             <p class="pair-label" id="pairLabel">Lance une lecture. La note s’ouvre après une fin naturelle de piste.</p>
             <div class="score-scale" id="scoreScale" role="radiogroup" aria-label="Note de 0 à 10"></div>
+            <p class="score-hint" id="scoreHint" hidden aria-live="polite"></p>
             <div class="score-validate-row">
                 <button type="button" id="btnValidateScore" disabled>Valider</button>
             </div>
@@ -2885,7 +2897,21 @@
         const VERSIONS_PATH = 'order-versions.json';
         const pairLabelEl = document.getElementById('pairLabel');
         const scoreScaleEl = document.getElementById('scoreScale');
+        const scoreHintEl = document.getElementById('scoreHint');
         const btnValidateScore = document.getElementById('btnValidateScore');
+        const SCORE_HINTS = [
+            'il faut qu’on parle',
+            'catastrophique',
+            'on oublie',
+            'pas du tout',
+            'non',
+            'bof',
+            'pourquoi pas',
+            'ça fonctionne',
+            'cool',
+            'ça fracasse',
+            'perfect'
+        ];
         let ratingPairKey = '';
         let selectedScore = 5;
         let ratingSubmitted = false;
@@ -3136,6 +3162,7 @@
                     btn.dataset.score = String(n);
                     btn.textContent = String(n);
                     btn.setAttribute('role', 'radio');
+                    btn.setAttribute('aria-label', `${n} — ${SCORE_HINTS[n]}`);
                     btn.addEventListener('click', () => {
                         if (btn.disabled) return;
                         selectedScore = n;
@@ -3152,6 +3179,13 @@
                 btn.disabled = !canRate;
             });
             btnValidateScore.disabled = !canRate;
+            if (canRate) {
+                scoreHintEl.hidden = false;
+                scoreHintEl.textContent = SCORE_HINTS[selectedScore] || '';
+            } else {
+                scoreHintEl.hidden = true;
+                scoreHintEl.textContent = '';
+            }
         }
 
         async function submitRating(score) {
